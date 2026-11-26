@@ -401,13 +401,12 @@ export async function people(month: string, f: Filters) {
     prisma.crmSale.groupBy({ by: ["agentKey"], where: where(f, { day: { gte: monthStart(pm), lte: pmTo } }), _count: { _all: true } }),
     prisma.salesTarget.findMany({ where: { month } }),
     prisma.salesExcludedAgent.findMany(),
-    prisma.sicaCall.groupBy({ by: ["userName"], where: { day: { gte: from, lte: to }, userName: { not: null } }, _count: { _all: true }, _sum: { duration: true } }),
+    prisma.sicaAgentDay.groupBy({ by: ["userName"], where: { day: { gte: from, lte: to } }, _sum: { calls: true, seconds: true, longCalls: true } }),
   ]);
-  const longCalls = await prisma.sicaCall.groupBy({ by: ["userName"], where: { day: { gte: from, lte: to }, userName: { not: null }, duration: { gte: 60 } }, _count: { _all: true } });
   const ex = new Set(excluded.map((e) => e.agentKey));
   const prevBy = new Map(prev.map((p) => [p.agentKey, p._count._all]));
-  const sicaBy = new Map(sica.map((s) => [normKey(s.userName), { calls: s._count._all, hours: (s._sum.duration ?? 0) / 3600 }]));
-  const longBy = new Map(longCalls.map((s) => [normKey(s.userName), s._count._all]));
+  const sicaBy = new Map(sica.map((s) => [normKey(s.userName), { calls: s._sum.calls ?? 0, hours: (s._sum.seconds ?? 0) / 3600 }]));
+  const longBy = new Map(sica.map((s) => [normKey(s.userName), s._sum.longCalls ?? 0]));
   const targetBy = new Map<string, number>();
   for (const t of targets) targetBy.set(t.agentKey, (targetBy.get(t.agentKey) ?? 0) + t.brutas);
 
@@ -468,13 +467,13 @@ export async function efficiency(month: string, f: Filters) {
   const [cons, sales, sicaUsers] = await Promise.all([
     consumptionReport(month),
     prisma.crmSale.findMany({ where: where(f, { day: { gte: from, lte: to } }), select: { agentKey: true, campaignKey: true, status: true } }),
-    prisma.sicaCall.groupBy({ by: ["userName", "campaign"], where: { day: { gte: from, lte: to }, userName: { not: null } }, _sum: { duration: true } }),
+    prisma.sicaAgentDay.groupBy({ by: ["userName", "campaign"], where: { day: { gte: from, lte: to } }, _sum: { seconds: true } }),
   ]);
   // Cada asesor se asigna a la campaña de SICA donde más habló en el mes
   const dominant = new Map<string, { campaign: string; sec: number }>();
   for (const u of sicaUsers) {
     const k = normKey(u.userName);
-    const sec = u._sum.duration ?? 0;
+    const sec = u._sum.seconds ?? 0;
     if (!dominant.has(k) || dominant.get(k)!.sec < sec) dominant.set(k, { campaign: u.campaign, sec });
   }
   const salesBySica = new Map<string, Tally>();

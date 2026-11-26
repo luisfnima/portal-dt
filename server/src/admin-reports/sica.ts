@@ -1,7 +1,8 @@
 /**
  * Reportes administrativos · consumo telefónico a partir de la API de grabaciones de SICA.
  *
- * - El worker descarga SICA día por día y guarda cada llamada (sin el número del cliente) en SicaCall.
+ * - El worker descarga SICA día por día, suma las llamadas en memoria y guarda solo el resumen diario
+ *   (SicaUsage para el costo, SicaAgentDay para las horas por asesor). No se guarda cada llamada.
  *   Hoy y ayer se vuelven a descargar en cada ciclo; los días anteriores quedan cerrados (SicaDay.final).
  * - El coste se calcula al consultar, con las tarifas vigentes por operador (troncal), en soles por minuto.
  */
@@ -198,37 +199,52 @@ async function fetchSicaDay(day: string) {
   throw lastErr ?? new Error("No se pudo consultar SICA");
 }
 
-/** Descarga un día y reemplaza sus llamadas */
+/**
+ * Descarga un día y reemplaza su resumen. Las llamadas se suman en memoria y se descartan:
+ * solo se guardan los totales que usan el Reporte de consumo (SicaUsage) y el Dashboard de ventas (SicaAgentDay).
+ */
 async function syncDay(day: string, final: boolean) {
   const rows = await fetchSicaDay(day);
-  const data = rows.flatMap((c) => {
-    const m = String(c.RecordingAsteriskDate ?? "").match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2}:\d{2})/);
+  const usage = new Map<string, { day: string; campaign: string; trunk: string; lead: string; manual: boolean; short: boolean; calls: number; seconds: number; billMin: number }>();
+  const agents = new Map<string, { day: string; userName: string; campaign: string; calls: number; seconds: number; longCalls: number }>();
+  let total = 0;
+  for (const c of rows) {
     const duration = Number(c.Duration) || 0;
-    if (duration <= 0) return [];
+    if (duration <= 0) continue;
+    total++;
+    const campaign = String(c.CampaignName ?? "").trim() || "(sin campaña)";
+    const trunk = String(c.TrunkContext ?? "").trim() || "(sin troncal)";
+    const lead = leadDigit(c.Phone);
+    // Predictivo incluye el progresivo: todo lo que no marca una persona
+    const manual = String(c.CallType ?? "").trim() === "Manual";
+    const short = duration < 60;
+    const uk = `${campaign}|${trunk}|${lead}|${manual}|${short}`;
+    const u = usage.get(uk) ?? { day, campaign, trunk, lead, manual, short, calls: 0, seconds: 0, billMin: 0 };
+    u.calls++;
+    u.seconds += duration;
+    u.billMin += Math.ceil(duration / 60);
+    usage.set(uk, u);
     const user = normName(c.UserName);
-    return [
-      {
-        day,
-        at: m ? `${m[3]}-${m[2]}-${m[1]}T${m[4]}` : `${day}T00:00:00`,
-        campaign: String(c.CampaignName ?? "").trim() || "(sin campaña)",
-        userName: user || null,
-        trunk: String(c.TrunkContext ?? "").trim() || "(sin troncal)",
-        callType: String(c.CallType ?? "").trim() || "—",
-        duration,
-        billMin: Math.ceil(duration / 60),
-        lead: leadDigit(c.Phone),
-      },
-    ];
-  });
+    if (user) {
+      const ak = `${user}|${campaign}`;
+      const a = agents.get(ak) ?? { day, userName: user, campaign, calls: 0, seconds: 0, longCalls: 0 };
+      a.calls++;
+      a.seconds += duration;
+      if (duration >= 60) a.longCalls++;
+      agents.set(ak, a);
+    }
+  }
   await prisma.$transaction(
     async (tx) => {
-      await tx.sicaCall.deleteMany({ where: { day } });
-      for (let i = 0; i < data.length; i += 5000) await tx.sicaCall.createMany({ data: data.slice(i, i + 5000) });
-      await tx.sicaDay.upsert({ where: { day }, create: { day, calls: data.length, final }, update: { calls: data.length, final } });
+      await tx.sicaUsage.deleteMany({ where: { day } });
+      await tx.sicaAgentDay.deleteMany({ where: { day } });
+      if (usage.size) await tx.sicaUsage.createMany({ data: [...usage.values()] });
+      if (agents.size) await tx.sicaAgentDay.createMany({ data: [...agents.values()] });
+      await tx.sicaDay.upsert({ where: { day }, create: { day, calls: total, final }, update: { calls: total, final } });
     },
     { timeout: 120_000 },
   );
-  return data.length;
+  return total;
 }
 
 export type SyncState = { at?: string; ok?: boolean; error?: string | null; days?: number; pending?: boolean; reviewedDay?: string };
@@ -338,8 +354,6 @@ function addParts(p: Parts, s: Stats, manual: boolean, short: boolean) {
   addStats(short ? p.short : p.long, s);
 }
 
-type Group = { campaign: string; trunk: string; lead: string; manual: boolean; short: boolean; calls: bigint; sec: number | null; bill: bigint | null };
-
 export async function consumptionReport(month: string) {
   const [rates, state, monthsRaw] = await Promise.all([
     getRates(),
@@ -348,25 +362,22 @@ export async function consumptionReport(month: string) {
   ]);
   const rateOf = new Map(rates.map((r) => [r.trunk.toLowerCase(), r]));
 
-  // Predictivo incluye el progresivo (todo lo que no marca una persona). Corta = menos de 60 s.
-  const groups = await prisma.$queryRaw<Group[]>`
-    SELECT campaign, trunk, lead,
-           ("callType" = 'Manual') AS manual,
-           (duration < 60) AS short,
-           COUNT(*) AS calls, SUM(duration) AS sec, SUM("billMin") AS bill
-    FROM "SicaCall"
-    WHERE day >= ${month + "-01"} AND day <= ${month + "-31"}
-    GROUP BY 1, 2, 3, 4, 5`;
+  // Suma del resumen diario del mes. Predictivo incluye el progresivo; corta = menos de 60 s.
+  const groups = await prisma.sicaUsage.groupBy({
+    by: ["campaign", "trunk", "lead", "manual", "short"],
+    where: { day: { gte: `${month}-01`, lte: `${month}-31` } },
+    _sum: { calls: true, seconds: true, billMin: true },
+  });
 
   const total: Stats & { parts: Parts } = { ...emptyStats(), parts: emptyParts() };
   const campaigns = new Map<string, Node & { parts: Parts }>();
   const trunks = new Map<string, Node & { hasRate: boolean; rate: Rate | null }>();
 
   for (const g of groups) {
-    const sec = Number(g.sec ?? 0);
-    const bill = Number(g.bill ?? 0);
+    const sec = g._sum.seconds ?? 0;
+    const bill = g._sum.billMin ?? 0;
     const s = emptyStats();
-    s.calls = Number(g.calls);
+    s.calls = g._sum.calls ?? 0;
     const rate = rateOf.get(g.trunk.toLowerCase());
     const type = phoneType(g.lead, rate?.country);
     if (type === "MOVIL") s.secMobile = sec;

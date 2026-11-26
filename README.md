@@ -90,7 +90,7 @@ Las conexiones (cuenta de correo y API key del CRM) se cargan en **Centro de Rep
 |---|---|---|
 | Reportes programados | Cada minuto revisa horarios | Centro de Reportes → Resumen |
 | Ventas del CRM → Dashboard de ventas | 5 min (últimos 90 días) y completo cada 6 h | Dashboard de ventas, arriba a la derecha |
-| Llamadas de SICA → Reporte de consumo | 15 min (hoy y ayer) y repaso diario de los 7 días anteriores | Reportes administrativos → Conexión SICA → Monitor |
+| Llamadas de SICA → Reporte de consumo | 15 min (hoy y ayer) y repaso diario de los 7 días anteriores. Se guarda solo el resumen diario (`SicaUsage`, `SicaAgentDay`), no cada llamada | Reportes administrativos → Conexión SICA → Monitor |
 | Promedio de 3 meses para objetivos | Día 1 de cada mes | Dashboard de ventas → Objetivos |
 | Monitor | 5 min: si SICA o el CRM se atrasan más de 30 min, avisa por correo | Reportes administrativos → Conexión SICA → Monitor y avisos |
 

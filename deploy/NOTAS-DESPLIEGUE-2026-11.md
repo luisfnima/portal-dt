@@ -7,7 +7,7 @@ Notas para subir esta rama al VPS. El despliegue es el de siempre (`deploy/updat
 | Cambio | Dónde se ve |
 |---|---|
 | **Dashboard de ventas** dentro del portal (antes era un enlace al Apps Script). El worker copia las fichas del CRM a la tabla `CrmSale` cada 5 min. Vistas: Hoy, Mes, Calidad de venta, Personas, Eficiencia, Objetivos y Fichas con el audio del contrato | Ventas → Dashboard de ventas |
-| **Reporte de consumo** (costo telefónico de SICA por campaña y operador). El worker descarga la API de grabaciones de SICA cada 15 min a `SicaCall` | Gestión → Reportes administrativos → Reporte de consumo (solo Administrador) |
+| **Reporte de consumo** (costo telefónico de SICA por campaña y operador). El worker descarga la API de grabaciones de SICA cada 15 min y guarda **solo el resumen diario** (no cada llamada): ~60 filas por día en lugar de ~30 000 | Gestión → Reportes administrativos → Reporte de consumo (solo Administrador) |
 | Plantilla **Consumo telefónico (SICA)** en el Centro de Reportes (solo correo, solo Administrador) | Centro de Reportes → Nuevo reporte |
 | **Cuenta de correo por SMTP del dominio** (además de Gmail) | Centro de Reportes → Conexiones |
 | **Se elimina WhatsApp / Evolution API** por completo | — |
@@ -18,7 +18,7 @@ Notas para subir esta rama al VPS. El despliegue es el de siempre (`deploy/updat
 
 ## Lo que pasa solo al arrancar el API (una sola vez)
 
-- **Tablas nuevas** (`prisma db push` del `update.sh`): `CrmSale`, `SalesTarget`, `SalesAverage`, `SalesDailyTarget`, `SalesExcludedAgent`, `SicaCall`, `SicaDay`. No borran ni modifican datos existentes; el único cambio en una tabla existente es el valor por defecto de `Recipient.kind` (`EMAIL`).
+- **Tablas nuevas** (`prisma db push` del `update.sh`): `CrmSale`, `SalesTarget`, `SalesAverage`, `SalesDailyTarget`, `SalesExcludedAgent`, `SicaUsage`, `SicaAgentDay`, `SicaDay`. No borran ni modifican datos existentes; el único cambio en una tabla existente es el valor por defecto de `Recipient.kind` (`EMAIL`).
 - **Reorganización de módulos** (`applyModuleLayout`): cambia sección, orden, descripción y etiqueta de los 11 módulos, y convierte **Dashboard de ventas** en pantalla interna. Se marca en el ajuste `modules.layout` y no se repite: si después alguien reordena a mano, no se pisa.
 - Se crea el módulo **Reportes administrativos** (visible solo para el Administrador).
 - **Limpieza de WhatsApp**: se eliminan los destinatarios que no son correo (y sus vínculos a reportes). El log del API dice cuáles.

@@ -767,29 +767,43 @@ model PostSeen {
   @@id([postId, userId])
 }
 
-/// Reportes administrativos: llamadas de la API de grabaciones de SICA (sin el número del cliente).
-/// Se reemplazan día por día en cada sincronización.
-model SicaCall {
-  id        String @id @default(cuid())
-  /// Día de la llamada en hora de Lima (yyyy-MM-dd)
-  day       String
-  /// Fecha y hora de la llamada (yyyy-MM-ddTHH:mm:ss, hora de Lima)
-  at        String
-  campaign  String
-  /// Usuario de SICA normalizado (mayúsculas, sin tildes). null = marcador predictivo sin asesor
-  userName  String?
-  trunk     String
-  callType  String
-  /// Duración en segundos
-  duration  Float
-  /// Minutos facturables: cada llamada redondeada al minuto siguiente
-  billMin   Int
-  /// Primer dígito de los últimos 9 del número marcado ("" si no tiene 9 dígitos). Móvil o fijo se decide
-  /// al consultar, según el país del operador (España: 6/7 móvil, 8/9 fijo · Perú: 9 móvil, resto fijo)
-  lead      String @default("")
+/// Reporte de consumo: resumen diario de las llamadas de SICA (no se guarda cada llamada).
+/// Una fila por día + campaña + troncal + primer dígito del número + marcación + duración.
+/// Móvil o fijo se decide al consultar con el país del operador (España: 6/7 móvil · Perú: 9 móvil),
+/// y el coste con las tarifas vigentes, así que cambiar una tarifa recalcula todos los meses.
+model SicaUsage {
+  day      String
+  campaign String
+  trunk    String
+  /// Primer dígito de los últimos 9 del número marcado ("" si no tiene 9 dígitos)
+  lead     String
+  /// true = marcada por una persona; false = marcador predictivo o progresivo
+  manual   Boolean
+  /// true = duró menos de 60 s
+  short    Boolean
+  calls    Int
+  /// Suma de la duración en segundos
+  seconds  Float
+  /// Suma de minutos facturables (cada llamada redondeada al minuto siguiente)
+  billMin  Int
 
+  @@id([day, campaign, trunk, lead, manual, short])
   @@index([day])
-  @@index([day, campaign])
+}
+
+/// Dashboard de ventas: resumen diario de llamadas por usuario de SICA (horas habladas, conversaciones)
+model SicaAgentDay {
+  day       String
+  /// Usuario de SICA normalizado (mayúsculas, sin tildes)
+  userName  String
+  campaign  String
+  calls     Int
+  seconds   Float
+  /// Llamadas de 60 s o más
+  longCalls Int
+
+  @@id([day, userName, campaign])
+  @@index([day])
 }
 
 /// Días ya descargados de SICA. `final` = el día ya cerró y no se vuelve a descargar.

@@ -34,7 +34,7 @@ export const DEFAULT_ROLES: {
 ];
 
 /** Módulos iniciales: las herramientas que ya usaba la consola de colaboradores. `roles`: claves de rol que lo ven. */
-export const DEFAULT_MODULES: {
+type DefaultModule = {
   key: string;
   name: string;
   description: string;
@@ -48,7 +48,9 @@ export const DEFAULT_MODULES: {
   imageUrl?: string;
   badge?: string;
   roles: string[];
-}[] = [
+};
+
+const RAW_MODULES: DefaultModule[] = [
   {
     key: "crm",
     imageUrl: "/modules/operacion.jpg",
@@ -66,7 +68,7 @@ export const DEFAULT_MODULES: {
     key: "reportes",
     imageUrl: "/modules/metas.jpg",
     name: "Centro de Reportes",
-    description: "Reportes del CRM programados por correo y WhatsApp",
+    description: "Reportes del CRM programados por correo",
     icon: "FileBarChart",
     color: "#15803D",
     type: "INTERNAL",
@@ -79,13 +81,13 @@ export const DEFAULT_MODULES: {
     key: "dashboard-ventas",
     imageUrl: "/modules/bonos.jpg",
     name: "Dashboard de ventas",
-    description: "Indicadores de la operación en tiempo real",
+    description: "Ventas del CRM: hoy, mes, calidad de venta, personas, eficiencia y objetivos",
     icon: "ChartNoAxesCombined",
     color: "#B45309",
-    type: "LINK",
-    url: "https://script.google.com/macros/s/AKfycbwWaw8oZha1QVh4RRCBez8ANPuLbnz11xtO3MZe5zVxnDZlfOZ0G3QKw1URJOEwQ7FwpQ/exec",
+    type: "INTERNAL",
+    internalKey: "ventas",
     section: "Operación",
-    newTab: true,
+    newTab: false,
     roles: ["supervisor"],
   },
   {
@@ -182,4 +184,47 @@ export const DEFAULT_MODULES: {
     badge: "Nuevo",
     roles: ["supervisor", "asesor", "backoffice", "rrhh"],
   },
+  {
+    key: "reportes-admin",
+    name: "Reportes administrativos",
+    description: "Consumo telefónico de SICA por campaña, supervisor y asesor, con el coste por operador",
+    icon: "Calculator",
+    color: "#DC2626",
+    type: "INTERNAL",
+    internalKey: "reportes-admin",
+    section: "Operación",
+    newTab: false,
+    badge: "Nuevo",
+    // Solo el Administrador (ve todos los módulos sin estar asignado)
+    roles: [],
+  },
 ];
+
+/**
+ * Organización del portal (la jornada del colaborador):
+ *  Ventas → registro la venta (CRM), la mido (Dashboard) y la comparto (Reportes)
+ *  Equipo → cómo crezco y con quién trabajo · Comunidad → qué pasa en la empresa
+ *  Herramientas → lo que me da soporte · Gestión → costos y control (solo Administrador)
+ * Manda sobre la sección, el orden y la descripción de cada módulo por defecto.
+ */
+export const MODULE_SECTIONS = ["Ventas", "Equipo", "Comunidad", "Herramientas", "Gestión"] as const;
+
+export const MODULE_LAYOUT: Record<string, { section: (typeof MODULE_SECTIONS)[number]; order: number; description: string; badge: string | null }> = {
+  crm: { section: "Ventas", order: 10, description: "Donde se registra cada venta: leads, llamadas y estados", badge: null },
+  "dashboard-ventas": { section: "Ventas", order: 20, description: "Cómo van las ventas: hoy, el mes, la calidad de venta, el equipo y lo que cuesta vender", badge: "Nuevo" },
+  reportes: { section: "Ventas", order: 30, description: "Reportes de ventas que llegan solos por correo, en los horarios que definas", badge: null },
+  campus: { section: "Equipo", order: 40, description: "Cursos, evaluaciones y material de cada campaña", badge: null },
+  directorio: { section: "Equipo", order: 50, description: "Encuentra a cualquier compañero por nombre, área o cargo", badge: null },
+  rrhh: { section: "Equipo", order: 60, description: "Asistencia, altas y documentación del personal", badge: null },
+  comunicados: { section: "Comunidad", order: 70, description: "Avisos y novedades oficiales de la empresa", badge: null },
+  dreamzone: { section: "Comunidad", order: 80, description: "La comunidad DreamTeam: novedades, votaciones, encuestas, dinámicas y fotos", badge: null },
+  correo: { section: "Herramientas", order: 90, description: "Buzón institucional para las comunicaciones oficiales", badge: null },
+  inventario: { section: "Herramientas", order: 100, description: "Plano de sala por puestos, equipos, insumos del almacén, entregas e incidencias", badge: null },
+  "reportes-admin": { section: "Gestión", order: 110, description: "Costos de la operación: consumo telefónico de SICA por campaña y operador", badge: null },
+};
+
+/** Módulos por defecto, ya ordenados según MODULE_LAYOUT */
+export const DEFAULT_MODULES: DefaultModule[] = RAW_MODULES.map((m) => {
+  const l = MODULE_LAYOUT[m.key];
+  return l ? { ...m, section: l.section, description: l.description, badge: l.badge ?? undefined } : m;
+}).sort((a, b) => (MODULE_LAYOUT[a.key]?.order ?? 999) - (MODULE_LAYOUT[b.key]?.order ?? 999));

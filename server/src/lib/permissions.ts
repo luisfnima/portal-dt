@@ -10,7 +10,7 @@ export const PERMISSIONS = [
   { key: "modules.manage", label: "Gestionar módulos", group: "Administración", description: "Crear, editar, ordenar y asignar módulos" },
   { key: "users.manage", label: "Gestionar usuarios", group: "Administración", description: "Crear, editar, activar y restablecer contraseñas" },
   { key: "roles.manage", label: "Gestionar roles", group: "Administración", description: "Crear roles y definir sus permisos" },
-  { key: "reports.manage", label: "Gestionar reportes", group: "Operación", description: "Programar reportes, destinatarios, envíos y la conexión de WhatsApp" },
+  { key: "reports.manage", label: "Gestionar reportes", group: "Operación", description: "Programar reportes, destinatarios, envíos y la cuenta de correo" },
   { key: "announcements.manage", label: "Publicar comunicados", group: "Comunicación", description: "Comunicados en el inicio del panel" },
   { key: "settings.manage", label: "Configuración", group: "Sistema", description: "Marca, acceso e IPs permitidas" },
   { key: "audit.view", label: "Ver auditoría", group: "Sistema", description: "Bitácora de accesos y cambios" },

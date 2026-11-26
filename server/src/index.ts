@@ -13,6 +13,8 @@ import { usersRouter } from "./routes/users.js";
 import { announcementsRouter } from "./routes/announcements.js";
 import { adminRouter } from "./routes/admin.js";
 import { reportsRouter } from "./routes/reports.js";
+import { adminReportsRouter } from "./routes/admin-reports.js";
+import { salesRouter } from "./routes/sales.js";
 import { MODULE_IMAGES_DIR } from "./routes/modules.js";
 import { inventoryRouter } from "./routes/inventory.js";
 import { zoneRouter, ZONE_IMAGES_DIR } from "./routes/zone.js";
@@ -43,6 +45,8 @@ app.use("/api/users", requireAuth, requirePermission("users.manage"), usersRoute
 app.use("/api/announcements", requireAuth, requirePermission("announcements.manage"), announcementsRouter);
 app.use("/api/admin", requireAuth, adminRouter);
 app.use("/api/reports", requireAuth, reportsRouter);
+app.use("/api/admin-reports", requireAuth, adminReportsRouter);
+app.use("/api/ventas", requireAuth, salesRouter);
 app.use("/api/inventory", requireAuth, inventoryRouter);
 app.use("/api/zone", requireAuth, zoneRouter);
 app.use("/api/notifications", requireAuth, notificationsRouter);

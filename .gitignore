@@ -7,3 +7,7 @@ server/storage
 # Navegador de los reportes y registros
 .playwright
 *.log
+
+# Backups de la base de datos (contienen datos personales)
+*.backup
+*.dump

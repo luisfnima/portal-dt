@@ -5,11 +5,11 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Field, Input, NativeSelect, SwitchRow, Textarea } from "@/components/ui/form";
+import { Checkbox, Field, Input, NativeSelect, SwitchRow } from "@/components/ui/form";
 import { Badge, Card, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/misc";
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
-import { DAYS, RECIPIENT_KIND_LABEL, useReportsMeta, type Column, type Condition, type Definition, type Metric, type Recipient, type Report, type Target } from "./shared";
+import { DAYS, RECIPIENT_KIND_LABEL, useReportsMeta, type Column, type Condition, type Definition, type Metric, type Recipient, type Report, type SicaPeriod, type Target } from "./shared";
 
 type Draft = Omit<Report, "id" | "lastRunAt" | "nextRunAt">;
 
@@ -334,7 +334,7 @@ function ContentEditor({ def, onChange }: { def: Definition; onChange: (d: Defin
           {(
             [
               ["email", "Reporte en el cuerpo del correo"],
-              ["image", "Imagen para WhatsApp"],
+              ["image", "Imagen (en el correo)"],
             ] as const
           ).map(([k, label]) => (
             <label key={k} className="flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 hover:bg-accent/60">
@@ -429,7 +429,42 @@ function TimesInput({ value, onChange }: { value: string; onChange: (v: string) 
   );
 }
 
-function DeliveryEditor({ draft, set, recipients }: { draft: Draft; set: <K extends keyof Draft>(k: K, v: Draft[K]) => void; recipients: Recipient[] }) {
+/** Contenido de un reporte de consumo telefónico: solo el periodo; el resto es fijo */
+function SicaContent({ period, onChange }: { period: SicaPeriod; onChange: (p: SicaPeriod) => void }) {
+  return (
+    <div className="grid gap-6">
+      <Section title="Periodo" description="Qué mes cubre el correo, según el día en que se envía (hora de Lima).">
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(
+            [
+              ["current", "Mes en curso", "Del día 1 hasta el momento del envío."],
+              ["previous", "Mes anterior", "El mes cerrado completo. Útil para enviarlo el día 1."],
+            ] as const
+          ).map(([key, label, hint]) => (
+            <label key={key} className={cn("flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 hover:bg-accent/60", period === key && "border-foreground")}>
+              <input type="radio" name="sica-period" className="mt-1 accent-current" checked={period === key} onChange={() => onChange(key)} />
+              <span className="grid gap-0.5">
+                <span className="text-13 font-medium">{label}</span>
+                <span className="text-xs text-muted-foreground">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </Section>
+      <Section title="Qué incluye">
+        <ul className="grid list-disc gap-1 pl-5 text-13 text-muted-foreground">
+          <li>Coste del mes, cobrando por segundo exacto con las tarifas de Reportes administrativos.</li>
+          <li>Cómo se forma el coste: predictivo o manual, y llamadas de menos o más de un minuto.</li>
+          <li>Tabla por campaña con esos cortes, en los mismos colores que la pantalla.</li>
+        </ul>
+      </Section>
+    </div>
+  );
+}
+
+function DeliveryEditor({ draft, set, recipients: allRecipients }: { draft: Draft; set: <K extends keyof Draft>(k: K, v: Draft[K]) => void; recipients: Recipient[] }) {
+  const emailOnly = draft.kind === "SICA";
+  const recipients = emailOnly ? allRecipients.filter((r) => r.kind === "EMAIL") : allRecipients;
   const toggleRecipient = (id: string) => set("recipientIds", draft.recipientIds.includes(id) ? draft.recipientIds.filter((x) => x !== id) : [...draft.recipientIds, id]);
   return (
     <div className="grid gap-8">
@@ -453,8 +488,13 @@ function DeliveryEditor({ draft, set, recipients }: { draft: Draft; set: <K exte
         </div>
       </Section>
 
-      <Section title="A quién" description="Los correos reciben un solo mensaje con todos en “Para”. WhatsApp se envía a cada uno.">
-        {recipients.length === 0 && <p className="text-13 text-muted-foreground">Aún no hay destinatarios. Créalos en la pestaña Destinatarios.</p>}
+      <Section
+        title="A quién"
+        description="Un solo correo con todos los destinatarios en “Para”."
+      >
+        {recipients.length === 0 && (
+          <p className="text-13 text-muted-foreground">{emailOnly ? "Aún no hay correos. Créalos en la pestaña Destinatarios." : "Aún no hay destinatarios. Créalos en la pestaña Destinatarios."}</p>
+        )}
         <div className="grid gap-1.5 sm:grid-cols-2">
           {recipients.map((r) => (
             <label key={r.id} className={cn("flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 hover:bg-accent/60", !r.active && "opacity-60")}>
@@ -474,9 +514,6 @@ function DeliveryEditor({ draft, set, recipients }: { draft: Draft; set: <K exte
       <Section title="Mensajes" description="Variables: {reporte} {subtitulo} {fecha} {total}">
         <Field label="Asunto del correo">
           <Input value={draft.emailSubject ?? ""} onChange={(e) => set("emailSubject", e.target.value)} placeholder="{reporte} — {subtitulo} — {fecha} ({total} registros)" />
-        </Field>
-        <Field label="Texto que acompaña la imagen en WhatsApp">
-          <Textarea value={draft.caption ?? ""} onChange={(e) => set("caption", e.target.value)} className="min-h-20" placeholder={"📊 *{reporte}*\n{subtitulo}\n📅 {fecha} · {total} registros"} />
         </Field>
       </Section>
 
@@ -533,7 +570,12 @@ export function ReportEditor({ target, onClose, onPreview }: { target: EditorTar
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent size="xl">
-        <SheetHeader title={isNew ? "Nuevo reporte" : draft.name} description={draft.kind === "SCREENSHOT" ? "Captura de pantalla de una o varias páginas" : "Reporte sobre las ventas del CRM"} />
+        <SheetHeader
+          title={isNew ? "Nuevo reporte" : draft.name}
+          description={
+            draft.kind === "SCREENSHOT" ? "Captura de pantalla de una o varias páginas" : draft.kind === "SICA" ? "Consumo telefónico según SICA · solo por correo" : "Reporte sobre las ventas del CRM"
+          }
+        />
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -562,6 +604,8 @@ export function ReportEditor({ target, onClose, onPreview }: { target: EditorTar
               <TabsContent value="content">
                 {draft.kind === "SCREENSHOT" ? (
                   <TargetsEditor targets={draft.targets} onChange={(t) => set("targets", t)} />
+                ) : draft.kind === "SICA" ? (
+                  <SicaContent period={draft.config.period ?? "current"} onChange={(period) => set("config", { ...draft.config, period })} />
                 ) : (
                   <ContentEditor def={draft.config} onChange={(d) => set("config", d)} />
                 )}

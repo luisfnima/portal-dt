@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Database, ExternalLink, KeyRound, Mail, MessageCircle, RotateCcw, Save, Send } from "lucide-react";
+import { CheckCircle2, Database, ExternalLink, KeyRound, Mail, Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
@@ -8,7 +8,7 @@ import { useAuth } from "@/providers/auth";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { useConfirm } from "@/components/ui/overlay";
+import { cn } from "@/lib/utils";
 
 type Integrations = {
   crmExportUrl: string;
@@ -18,10 +18,10 @@ type Integrations = {
   googleEmail: string;
   googleAppPasswordSet: boolean;
   senderName: string;
+  mailProvider: "google" | "smtp";
+  smtpHost: string;
+  smtpPort: number;
   smtpFromEnv: boolean;
-  evolutionUrl: string;
-  evolutionApiKeySet: boolean;
-  evolutionInstance: string;
 };
 
 const invalidate = [["reports", "integrations"], ["reports", "overview"]];
@@ -37,59 +37,104 @@ function SecretField({ label, isSet, value, onChange, hint }: { label: string; i
   );
 }
 
-function GoogleCard({ data }: { data: Integrations }) {
+function MailCard({ data }: { data: Integrations }) {
   const { user } = useAuth();
   const { run, pending } = useAction();
+  const [provider, setProvider] = React.useState<"google" | "smtp">(data.mailProvider);
   const [email, setEmail] = React.useState(data.googleEmail);
   const [password, setPassword] = React.useState("");
   const [sender, setSender] = React.useState(data.senderName);
+  const [host, setHost] = React.useState(data.smtpHost);
+  const [port, setPort] = React.useState(String(data.smtpPort || 465));
   const [testTo, setTestTo] = React.useState(user?.email ?? "");
-  const ready = !!data.googleEmail && data.googleAppPasswordSet;
+  const ready = !!data.googleEmail && data.googleAppPasswordSet && (data.mailProvider === "google" || !!data.smtpHost);
+  const google = provider === "google";
 
   return (
     <Card>
       <CardHeader>
         <div className="grid gap-1">
           <CardTitle className="flex items-center gap-2">
-            <Mail className="size-4" /> Cuenta de Google para el correo
+            <Mail className="size-4" /> Cuenta de correo
             {ready ? <Badge variant="success" dot>Lista</Badge> : <Badge variant="warning" dot>Pendiente</Badge>}
           </CardTitle>
-          <CardDescription>Los reportes salen desde esta cuenta (Gmail o Google Workspace, p. ej. sistemas@dreamteam.com.pe).</CardDescription>
+          <CardDescription>Los reportes salen desde esta cuenta.</CardDescription>
         </div>
       </CardHeader>
       <CardContent className="grid gap-4">
+        <div className="inline-flex w-fit rounded-md border p-0.5" role="radiogroup" aria-label="Tipo de cuenta">
+          {(
+            [
+              ["smtp", "Correo del dominio (SMTP)"],
+              ["google", "Gmail / Google Workspace"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={provider === k}
+              onClick={() => setProvider(k)}
+              className={cn("rounded px-3 py-1.5 text-13 font-medium text-muted-foreground", provider === k && "bg-foreground text-background")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Correo de la cuenta">
+          <Field label={google ? "Correo de la cuenta" : "Correo (usuario)"}>
             <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="sistemas@dreamteam.com.pe" />
           </Field>
           <Field label="Nombre del remitente">
             <Input value={sender} onChange={(e) => setSender(e.target.value)} />
           </Field>
         </div>
-        <SecretField label="Contraseña de aplicación" isSet={data.googleAppPasswordSet} value={password} onChange={setPassword} hint="16 letras que genera Google. No es la contraseña normal de la cuenta." />
-        <details className="rounded-lg bg-muted px-4 py-3 text-13">
-          <summary className="cursor-pointer font-medium">¿Cómo obtengo la contraseña de aplicación?</summary>
-          <ol className="mt-2 grid list-decimal gap-1 pl-5 text-muted-foreground">
-            <li>Entra a la cuenta de Google que enviará los reportes.</li>
-            <li>Activa la verificación en dos pasos (Seguridad → Verificación en dos pasos).</li>
-            <li>
-              Abre{" "}
-              <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand hover:underline">
-                myaccount.google.com/apppasswords <ExternalLink className="size-3" />
-              </a>
-              , crea una llamada “Portal DreamTeam” y copia las 16 letras aquí.
-            </li>
-            <li>Si es Google Workspace y no aparece la opción, el administrador del dominio debe permitirla.</li>
-          </ol>
-        </details>
+        {!google && (
+          <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+            <Field label="Servidor SMTP" hint="El que figura en Gmail → Enviar como → “El correo se envía a través de”.">
+              <Input value={host} onChange={(e) => setHost(e.target.value.trim())} placeholder="witcher.mxrouting.net" />
+            </Field>
+            <Field label="Puerto" hint="465 = SSL">
+              <Input type="number" value={port} onChange={(e) => setPort(e.target.value)} />
+            </Field>
+          </div>
+        )}
+        <SecretField
+          label={google ? "Contraseña de aplicación" : "Contraseña del correo"}
+          isSet={data.googleAppPasswordSet}
+          value={password}
+          onChange={setPassword}
+          hint={google ? "16 letras que genera Google. No es la contraseña normal de la cuenta." : "La misma con la que entras al webmail (Roundcube) de esa cuenta."}
+        />
+        {google && (
+          <details className="rounded-lg bg-muted px-4 py-3 text-13">
+            <summary className="cursor-pointer font-medium">¿Cómo obtengo la contraseña de aplicación?</summary>
+            <ol className="mt-2 grid list-decimal gap-1 pl-5 text-muted-foreground">
+              <li>Entra a la cuenta de Google que enviará los reportes.</li>
+              <li>Activa la verificación en dos pasos (Seguridad → Verificación en dos pasos).</li>
+              <li>
+                Abre{" "}
+                <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand hover:underline">
+                  myaccount.google.com/apppasswords <ExternalLink className="size-3" />
+                </a>
+                , crea una llamada “Portal DreamTeam” y copia las 16 letras aquí.
+              </li>
+              <li>Si es Google Workspace y no aparece la opción, el administrador del dominio debe permitirla.</li>
+            </ol>
+          </details>
+        )}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <Button
             loading={pending}
             onClick={async () => {
-              const ok = await run(() => api.put("/reports/integrations", { googleEmail: email, senderName: sender, ...(password ? { googleAppPassword: password } : {}) }), {
-                success: "Cuenta de Google guardada",
-                invalidate,
-              });
+              const body = {
+                mailProvider: provider,
+                googleEmail: email,
+                senderName: sender,
+                ...(google ? {} : { smtpHost: host, smtpPort: Number(port) || 465 }),
+                ...(password ? { googleAppPassword: password } : {}),
+              };
+              const ok = await run(() => api.put("/reports/integrations", body), { success: "Cuenta de correo guardada", invalidate });
               if (ok) setPassword("");
             }}
           >
@@ -169,99 +214,13 @@ function CrmCard({ data }: { data: Integrations }) {
   );
 }
 
-function WhatsAppCard({ data }: { data: Integrations }) {
-  const { run, pending } = useAction();
-  const confirm = useConfirm();
-  const [url, setUrl] = React.useState(data.evolutionUrl);
-  const [instance, setInstance] = React.useState(data.evolutionInstance);
-  const [key, setKey] = React.useState("");
-  const configured = !!data.evolutionUrl && (data.evolutionApiKeySet || data.evolutionUrl === "mock");
-  const { data: qr } = useQuery({
-    queryKey: ["reports", "whatsapp"],
-    queryFn: () => api.get<{ state: string; qr: string | null; error?: string }>("/reports/whatsapp"),
-    enabled: configured,
-    refetchInterval: (q) => (q.state.data?.state === "connected" ? 30_000 : 5_000),
-  });
-
-  return (
-    <Card>
-      <CardHeader>
-        <div className="grid gap-1">
-          <CardTitle className="flex items-center gap-2">
-            <MessageCircle className="size-4" /> WhatsApp (Evolution API)
-            {qr?.state === "connected" ? <Badge variant="success" dot>Conectado</Badge> : <Badge variant="warning" dot>{configured ? "Sin vincular" : "Sin configurar"}</Badge>}
-          </CardTitle>
-          <CardDescription>Para enviar la imagen de los reportes a números y grupos.</CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-4 lg:grid-cols-[1fr_auto]">
-        <div className="grid content-start gap-4">
-          <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
-            <Field label="URL de Evolution API">
-              <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://evolution.tu-servidor.com" />
-            </Field>
-            <Field label="Instancia">
-              <Input value={instance} onChange={(e) => setInstance(e.target.value)} />
-            </Field>
-          </div>
-          <SecretField label="API key global" isSet={data.evolutionApiKeySet} value={key} onChange={setKey} />
-          <div className="flex flex-wrap gap-2">
-            <Button
-              loading={pending}
-              onClick={async () => {
-                const ok = await run(() => api.put("/reports/integrations", { evolutionUrl: url, evolutionInstance: instance, ...(key ? { evolutionApiKey: key } : {}) }), {
-                  success: "Conexión de WhatsApp guardada",
-                  invalidate: [...invalidate, ["reports", "whatsapp"]],
-                });
-                if (ok) setKey("");
-              }}
-            >
-              <Save /> Guardar
-            </Button>
-            {configured && (
-              <Button
-                variant="outline"
-                disabled={pending}
-                onClick={async () => {
-                  if (await confirm({ title: "¿Reiniciar la sesión de WhatsApp?", description: "Se cierra la sesión actual y habrá que escanear un QR nuevo desde el teléfono.", confirmText: "Reiniciar", destructive: true }))
-                    run(() => api.post("/reports/whatsapp/reset"), { success: "Sesión reiniciada: escanea el nuevo QR", invalidate: [["reports", "whatsapp"]] });
-                }}
-              >
-                <RotateCcw /> Reiniciar sesión
-              </Button>
-            )}
-          </div>
-        </div>
-        {configured && (
-          <div className="grid w-56 justify-items-center gap-2 rounded-lg border bg-surface/60 p-4 text-center">
-            {qr?.state === "connected" ? (
-              <>
-                <CheckCircle2 className="size-10 text-success" />
-                <p className="text-13 font-medium">Teléfono vinculado</p>
-              </>
-            ) : qr?.qr ? (
-              <>
-                <img src={qr.qr} alt="Código QR de WhatsApp" className="size-44 rounded bg-white p-2" />
-                <p className="text-xs text-muted-foreground">WhatsApp → Dispositivos vinculados → Vincular un dispositivo</p>
-              </>
-            ) : (
-              <p className="text-13 text-muted-foreground">{qr?.error ?? "Generando QR…"}</p>
-            )}
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 export function ConnectionsTab() {
   const { data } = useQuery({ queryKey: ["reports", "integrations"], queryFn: () => api.get<Integrations>("/reports/integrations") });
   if (!data) return null;
   return (
     <div className="grid gap-4">
-      <GoogleCard data={data} />
+      <MailCard data={data} />
       <CrmCard data={data} />
-      <WhatsAppCard data={data} />
     </div>
   );
 }

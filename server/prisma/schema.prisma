@@ -234,7 +234,7 @@ model Report {
   retryCount    Int       @default(2)
   /// Subtítulo del reporte (p. ej. la campaña)
   subtitle      String?
-  /// Texto que acompaña la imagen en WhatsApp. Variables: {reporte} {subtitulo} {fecha} {total}
+  /// En desuso (era el texto de WhatsApp). Se conserva para no perder datos de bases antiguas
   caption       String?
   /// Asunto del correo (mismas variables)
   emailSubject  String?
@@ -250,12 +250,12 @@ model Report {
   runs       ReportRun[]
 }
 
-/// Destinatario. kind: EMAIL | WHATSAPP (número) | WHATSAPP_GROUP (id del grupo …@g.us)
+/// Destinatario de los reportes: un correo (kind siempre EMAIL)
 model Recipient {
   id             String    @id @default(cuid())
   name           String
   description    String?
-  kind           String    @default("WHATSAPP")
+  kind           String    @default("EMAIL")
   value          String
   active         Boolean   @default(true)
   /// Ventana horaria (hora de Lima) en la que se le puede enviar en las ejecuciones automáticas
@@ -765,4 +765,125 @@ model PostSeen {
   seenAt DateTime @default(now())
 
   @@id([postId, userId])
+}
+
+/// Reportes administrativos: llamadas de la API de grabaciones de SICA (sin el número del cliente).
+/// Se reemplazan día por día en cada sincronización.
+model SicaCall {
+  id        String @id @default(cuid())
+  /// Día de la llamada en hora de Lima (yyyy-MM-dd)
+  day       String
+  /// Fecha y hora de la llamada (yyyy-MM-ddTHH:mm:ss, hora de Lima)
+  at        String
+  campaign  String
+  /// Usuario de SICA normalizado (mayúsculas, sin tildes). null = marcador predictivo sin asesor
+  userName  String?
+  trunk     String
+  callType  String
+  /// Duración en segundos
+  duration  Float
+  /// Minutos facturables: cada llamada redondeada al minuto siguiente
+  billMin   Int
+  /// Primer dígito de los últimos 9 del número marcado ("" si no tiene 9 dígitos). Móvil o fijo se decide
+  /// al consultar, según el país del operador (España: 6/7 móvil, 8/9 fijo · Perú: 9 móvil, resto fijo)
+  lead      String @default("")
+
+  @@index([day])
+  @@index([day, campaign])
+}
+
+/// Días ya descargados de SICA. `final` = el día ya cerró y no se vuelve a descargar.
+model SicaDay {
+  day      String   @id
+  calls    Int
+  final    Boolean  @default(false)
+  syncedAt DateTime @updatedAt
+}
+
+/// Dashboard de ventas: copia de las fichas del CRM (cada ficha = una venta). La sincroniza el worker.
+model CrmSale {
+  id            Int      @id
+  /// Fecha y hora de la venta (UTC) y su día/mes en hora de Lima
+  saleAt        DateTime
+  day           String
+  month         String
+  /// Campaña tal como viene del CRM y su clave normalizada (ver sales/rules.ts)
+  campaign      String
+  campaignKey   String
+  agentId       Int?
+  /// Nombre visible y clave normalizada (mayúsculas, sin tildes, sin " 2")
+  agent         String
+  agentKey      String
+  supervisor    String
+  supervisorKey String
+  status        String
+  company       String?
+  client        String?
+  clientDoc     String?
+  fideStatus    String?
+  fideBo        String?
+  fideAt        String?
+  contraStatus  String?
+  contraBo      String?
+  contraAt      String?
+  subStatus     String?
+  cancelReason  String?
+  /// Día de cancelación / de éxito (instalación, entrega o activación) cuando el CRM lo registra
+  cancelDay     String?
+  successDay    String?
+  /// Audio del contrato (URL del CRM)
+  audioUrl      String?
+  crmUpdatedAt  DateTime
+  syncedAt      DateTime @updatedAt
+
+  @@index([day])
+  @@index([month, campaignKey])
+  @@index([agentKey])
+}
+
+/// Objetivo mensual por asesor (lo edita el Administrador)
+model SalesTarget {
+  month       String
+  campaignKey String
+  agentKey    String
+  agent       String
+  supervisor  String
+  brutas      Int
+  instaladas  Int
+  updatedAt   DateTime @updatedAt
+
+  @@id([month, campaignKey, agentKey])
+}
+
+/// Promedio de los 3 meses anteriores, fijado el día 1 de cada mes
+model SalesAverage {
+  month       String
+  campaignKey String
+  agentKey    String
+  agent       String
+  supervisor  String
+  brutas      Float
+  instaladas  Float
+  canceladas  Float
+  createdAt   DateTime @default(now())
+
+  @@id([month, campaignKey, agentKey])
+}
+
+/// Objetivo del día por sede, campaña y supervisor (vista "Por sede")
+model SalesDailyTarget {
+  day         String
+  groupKey    String
+  agents      Int
+  target      Int
+  updatedAt   DateTime @updatedAt
+
+  @@id([day, groupKey])
+}
+
+/// Asesores que no se muestran en Objetivos ni en Ranking (dados de baja, etc.)
+model SalesExcludedAgent {
+  agentKey  String   @id
+  agent     String
+  createdAt DateTime @default(now())
 }

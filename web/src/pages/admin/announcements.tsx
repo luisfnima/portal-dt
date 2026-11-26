@@ -26,7 +26,7 @@ function status(a: Announcement) {
 }
 
 export function AnnouncementsAdminPage() {
-  useDocumentTitle("Comunicados");
+  useDocumentTitle("Publicar comunicados");
   const { data, isLoading } = useQuery({ queryKey: ["admin", "announcements"], queryFn: () => api.get<Announcement[]>("/announcements") });
   const { data: lookups } = useQuery({ queryKey: ["admin", "lookups"], queryFn: () => api.get<Lookups>("/admin/lookups") });
   const { run } = useAction();
@@ -111,8 +111,8 @@ export function AnnouncementsAdminPage() {
   return (
     <>
       <PageHeader
-        title="Comunicados"
-        description="Avisos que aparecen en el inicio del panel de colaboradores"
+        title="Publicar comunicados"
+        description="Avisos que aparecen en el inicio y en Comunidad → Comunicados"
         actions={
           <Button onClick={() => setEditing("new")}>
             <Plus /> Nuevo comunicado

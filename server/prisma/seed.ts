@@ -83,15 +83,13 @@ async function main() {
       }
     }
   }
-  // Centro de Reportes: destinatarios ficticios (en local el correo y WhatsApp se simulan con SMTP_HOST=mock y EVOLUTION_API_URL=mock)
+  // Centro de Reportes: destinatarios ficticios (en local el correo se simula con SMTP_HOST=mock)
   if ((await prisma.recipient.count()) === 0) {
     const recipients = await Promise.all(
       [
         { name: "Gerencia comercial", kind: "EMAIL", value: "gerencia@dreamteam.com.pe" },
         { name: "Supervisión Izaguirre", kind: "EMAIL", value: "supervision.izaguirre@dreamteam.com.pe" },
         { name: "Backoffice", kind: "EMAIL", value: "backoffice@dreamteam.com.pe" },
-        { name: "Grupo Supervisores", kind: "WHATSAPP_GROUP", value: "120363000000000000@g.us" },
-        { name: "Rosa Villanueva", kind: "WHATSAPP", value: "51987654321", windowStart: "08:00", windowEnd: "22:00" },
       ].map((r) => prisma.recipient.create({ data: r })),
     );
     const byName = (n: string) => recipients.find((r) => r.name === n)!.id;

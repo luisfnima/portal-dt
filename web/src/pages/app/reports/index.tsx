@@ -10,7 +10,7 @@ import { ReportsTab } from "./reports-tab";
 import { RunDrawer } from "./run-drawer";
 import { useCanManageReports } from "./shared";
 
-/** Centro de Reportes: reportes del CRM programados por correo y WhatsApp */
+/** Centro de Reportes: reportes del CRM programados por correo */
 export function ReportsScreen() {
   const manage = useCanManageReports();
   const [runId, setRunId] = React.useState<string | null>(null);
@@ -32,7 +32,7 @@ export function ReportsScreen() {
 
   return (
     <>
-      <PageHeader title="Centro de Reportes" description="Reportes del CRM que salen solos por correo y WhatsApp, con el contenido y los horarios que definas." />
+      <PageHeader title="Centro de Reportes" description="Reportes que salen solos por correo, con el contenido y los horarios que definas." />
       <Tabs value={tab} onValueChange={changeTab} className="grid gap-6">
         <TabsList className="w-fit max-w-full overflow-x-auto">
           <TabsTrigger value="overview">

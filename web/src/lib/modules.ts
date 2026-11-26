@@ -7,6 +7,15 @@ import type { PortalModule } from "@/lib/types";
 
 export const MODULE_TYPE_LABEL = { INTERNAL: "Pantalla interna", LINK: "Enlace externo", IFRAME: "Incrustado" } as const;
 
+/**
+ * Subpáginas de una pantalla interna (clave = internalKey). Se muestran como subnivel en el menú lateral
+ * y se abren con ?r=<key>. La primera es la que se abre por defecto.
+ */
+export const MODULE_SUBPAGES: Record<string, { key: string; label: string; description: string }[]> = {
+  "reportes-admin": [{ key: "consumos", label: "Reporte de consumo", description: "Consumo telefónico de SICA por campaña y operador" }],
+};
+export const SUBPAGE_PARAM = "r";
+
 export function useMyModules() {
   return useQuery({ queryKey: ["portal", "modules"], queryFn: () => api.get<PortalModule[]>("/portal/modules"), staleTime: 60_000 });
 }

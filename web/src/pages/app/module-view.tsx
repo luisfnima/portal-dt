@@ -18,6 +18,8 @@ const INTERNAL_SCREENS: Record<string, React.ComponentType> = {
   reportes: lazyPage(() => import("./reports"), "ReportsScreen"),
   inventario: lazyPage(() => import("./inventory"), "InventoryScreen"),
   zona: lazyPage(() => import("./zone"), "ZoneScreen"),
+  "reportes-admin": lazyPage(() => import("./admin-reports"), "AdminReportsScreen"),
+  ventas: lazyPage(() => import("./sales"), "SalesDashboardScreen"),
 };
 
 export function ModuleViewPage() {

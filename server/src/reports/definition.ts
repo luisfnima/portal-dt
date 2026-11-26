@@ -102,7 +102,7 @@ export const definitionSchema = z.object({
     .object({
       /** Cuerpo del correo con el reporte */
       email: z.boolean().default(true),
-      /** Imagen del reporte para WhatsApp */
+      /** Imagen del reporte (va en el correo si no se envía el reporte en el cuerpo) */
       image: z.boolean().default(true),
       /** Excel adjunto: una hoja por grupo o una sola hoja */
       excel: z.enum(["none", "per_group", "single"]).default("per_group"),

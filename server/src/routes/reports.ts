@@ -17,8 +17,9 @@ import { listRunImages, parseTargets, runDir } from "../reports/engine.js";
 import { fetchSales } from "../reports/crm.js";
 import { nextRuns, parseTimes, limaDay } from "../reports/time.js";
 import { publicIntegrations, updateIntegrations } from "../reports/config.js";
-import { whatsappQr, whatsappReset } from "../reports/whatsapp.js";
 import { sendEmail } from "../reports/mailer.js";
+import { ADMIN_ROLE_KEY } from "../lib/permissions.js";
+import { emailBrand, emailDocument, emailHeader } from "../lib/brand.js";
 
 /** Centro de Reportes. Verlo exige tener habilitado el módulo; cambiar algo, el permiso reports.manage. */
 export const reportsRouter = Router();
@@ -36,6 +37,17 @@ const manage: RequestHandler<Record<string, string>> = (req, _res, next) => {
 };
 
 const readJson = parseJson;
+
+/** Consumo telefónico (SICA): qué mes cubre el correo */
+const sicaConfigSchema = z.object({ period: z.enum(["current", "previous"]).catch("current") }).catch({ period: "current" });
+
+/**
+ * Los reportes de consumo telefónico (kind SICA) tienen costos: solo los ve el Administrador.
+ * Para el resto de roles no existen (listados, historial, detalle y vista previa).
+ */
+const ADMIN_ONLY_KINDS = ["SICA"];
+const hiddenKinds = (req: Parameters<RequestHandler>[0]) => (currentUser(req).roleKey === ADMIN_ROLE_KEY ? [] : ADMIN_ONLY_KINDS);
+const visibleReport = (req: Parameters<RequestHandler>[0]): Prisma.ReportWhereInput => ({ kind: { notIn: hiddenKinds(req) } });
 
 async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const row = await prisma.setting.findUnique({ where: { key } });
@@ -87,19 +99,19 @@ reportsRouter.get("/crm-fields", manage, async (req, res) => {
 
 // ── Resumen ──
 
-reportsRouter.get("/overview", async (_req, res) => {
+reportsRouter.get("/overview", async (req, res) => {
+  const visible = visibleReport(req);
   const today = new Date(`${limaDay(new Date())}T05:00:00.000Z`);
-  const [reports, runsToday, recent, worker, whatsapp, scheduler] = await Promise.all([
-    prisma.report.findMany({ where: { active: true }, select: { id: true, name: true, kind: true, times: true, daysOfWeek: true } }),
-    prisma.reportRun.groupBy({ by: ["status"], where: { createdAt: { gte: today }, type: { not: "PREVIEW" } }, _count: true }),
+  const [reports, runsToday, recent, worker, scheduler] = await Promise.all([
+    prisma.report.findMany({ where: { active: true, ...visible }, select: { id: true, name: true, kind: true, times: true, daysOfWeek: true } }),
+    prisma.reportRun.groupBy({ by: ["status"], where: { createdAt: { gte: today }, type: { not: "PREVIEW" }, report: visible }, _count: true }),
     prisma.reportRun.findMany({
-      where: { type: { not: "PREVIEW" } },
+      where: { type: { not: "PREVIEW" }, report: visible },
       orderBy: { createdAt: "desc" },
       take: 8,
       select: { id: true, type: true, status: true, createdAt: true, durationMs: true, records: true, errorMessage: true, report: { select: { id: true, name: true } } },
     }),
     getSetting<{ at?: string } | null>("reports.worker", null),
-    getSetting<{ state: string; at?: string; error?: string }>("reports.whatsapp", { state: "unknown" }),
     getSetting<{ enabled: boolean }>("reports.scheduler", { enabled: true }),
   ]);
   const upcoming = reports
@@ -115,7 +127,6 @@ reportsRouter.get("/overview", async (_req, res) => {
     upcoming,
     recent,
     worker: { lastSeen: worker?.at ?? null, online: !!worker?.at && Date.now() - Date.parse(worker.at) < 60_000 },
-    whatsapp,
     schedulerEnabled: scheduler.enabled !== false,
   });
 });
@@ -143,7 +154,7 @@ const targetInput = z.object({
 const reportInput = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(300).nullish(),
-  kind: z.enum(["CRM", "SCREENSHOT"]),
+  kind: z.enum(["CRM", "SCREENSHOT", "SICA"]),
   template: z.string().max(40).nullish(),
   config: z.unknown().optional(),
   active: z.boolean(),
@@ -151,7 +162,6 @@ const reportInput = z.object({
   daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1, "Elige al menos un día"),
   retryCount: z.number().int().min(0).max(5),
   subtitle: z.string().trim().max(80).nullish(),
-  caption: z.string().trim().max(1000).nullish(),
   emailSubject: z.string().trim().max(200).nullish(),
   skipIfEmpty: z.boolean(),
   targets: z.array(targetInput).max(8).default([]),
@@ -165,13 +175,18 @@ function reportColumns(data: z.infer<typeof reportInput>, previousTargets: strin
     description: data.description || null,
     kind: data.kind,
     template: data.template || null,
-    config: data.kind === "CRM" ? JSON.stringify(definitionSchema.parse(data.config)) : "{}",
+    config:
+      data.kind === "CRM"
+        ? JSON.stringify(definitionSchema.parse(data.config))
+        : data.kind === "SICA"
+          ? JSON.stringify(sicaConfigSchema.parse(data.config ?? {}))
+          : "{}",
     active: data.active,
     times: parseTimes(data.times).join(","),
     daysOfWeek: JSON.stringify([...new Set(data.daysOfWeek)].sort()),
     retryCount: data.retryCount,
     subtitle: data.subtitle || null,
-    caption: data.caption || null,
+    caption: null,
     emailSubject: data.emailSubject || null,
     skipIfEmpty: data.skipIfEmpty,
     targets: JSON.stringify(
@@ -190,8 +205,8 @@ function reportColumns(data: z.infer<typeof reportInput>, previousTargets: strin
   };
 }
 
-reportsRouter.get("/reports", async (_req, res) => {
-  const rows = await prisma.report.findMany({ include: reportInclude, orderBy: { name: "asc" } });
+reportsRouter.get("/reports", async (req, res) => {
+  const rows = await prisma.report.findMany({ where: visibleReport(req), include: reportInclude, orderBy: { name: "asc" } });
   res.json(rows.map(presentReport));
 });
 
@@ -249,7 +264,8 @@ reportsRouter.post("/reports/:id/run", async (req, res) => {
   const body = z.object({ type: z.enum(["MANUAL", "TEST", "PREVIEW"]), recipientId: z.string().optional() }).parse(req.body);
   // Cualquiera con acceso al módulo puede pedir una vista previa; enviar exige el permiso
   if (body.type !== "PREVIEW" && !can(user, "reports.manage")) throw forbidden("Tu rol no puede enviar reportes");
-  const report = await prisma.report.findUniqueOrThrow({ where: { id: req.params.id } });
+  const report = await prisma.report.findFirst({ where: { id: req.params.id, ...visibleReport(req) } });
+  if (!report) throw notFound("Reporte no encontrado");
   if (report.kind === "CRM") parseDefinition(report.config);
   if (body.type === "TEST" && !body.recipientId) throw badRequest("Elige a quién enviar la prueba");
   const run = await prisma.reportRun.create({
@@ -265,7 +281,7 @@ const recipientInput = z
   .object({
     name: z.string().trim().min(2).max(80),
     description: z.string().trim().max(200).nullish(),
-    kind: z.enum(["EMAIL", "WHATSAPP", "WHATSAPP_GROUP"]),
+    kind: z.literal("EMAIL").default("EMAIL"),
     value: z.string().trim().min(3).max(200),
     active: z.boolean(),
     windowStart: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullish().or(z.literal("")),
@@ -274,15 +290,13 @@ const recipientInput = z
   })
   .superRefine((r, ctx) => {
     if (r.kind === "EMAIL" && !z.string().email().safeParse(r.value).success) ctx.addIssue({ code: "custom", path: ["value"], message: "Correo inválido" });
-    if (r.kind === "WHATSAPP" && r.value.replace(/\D/g, "").length < 8) ctx.addIssue({ code: "custom", path: ["value"], message: "Número inválido: incluye el código de país (ej. 51987654321)" });
-    if (r.kind === "WHATSAPP_GROUP" && !r.value.endsWith("@g.us")) ctx.addIssue({ code: "custom", path: ["value"], message: "El id de un grupo termina en @g.us" });
   });
 
 const recipientColumns = (d: z.infer<typeof recipientInput>) => ({
   name: d.name,
   description: d.description || null,
   kind: d.kind,
-  value: d.kind === "EMAIL" ? d.value.toLowerCase() : d.kind === "WHATSAPP" ? d.value.replace(/\D/g, "") : d.value,
+  value: d.value.toLowerCase(),
   active: d.active,
   windowStart: d.windowStart || null,
   windowEnd: d.windowEnd || null,
@@ -330,6 +344,7 @@ reportsRouter.get("/runs", async (req, res) => {
       ...(q.reportId ? { reportId: q.reportId } : {}),
       ...(q.status ? { status: q.status } : {}),
       type: q.type ? q.type : { not: "PREVIEW" },
+      report: visibleReport(req),
     },
     orderBy: { createdAt: "desc" },
     take: 500,
@@ -355,8 +370,8 @@ reportsRouter.get("/runs", async (req, res) => {
 });
 
 reportsRouter.get("/runs/:id", async (req, res) => {
-  const run = await prisma.reportRun.findUnique({
-    where: { id: req.params.id },
+  const run = await prisma.reportRun.findFirst({
+    where: { id: req.params.id, report: visibleReport(req) },
     include: { report: { select: { id: true, name: true, kind: true } }, logs: { orderBy: { at: "asc" } } },
   });
   if (!run) throw notFound("Ejecución no encontrada");
@@ -366,6 +381,7 @@ reportsRouter.get("/runs/:id", async (req, res) => {
 reportsRouter.get("/runs/:id/images/:file", async (req, res) => {
   // El id de la ejecución es un cuid: se valida para que no pueda salir de la carpeta de ejecuciones (../)
   if (!/^\d+\.png$/.test(req.params.file) || !/^[a-z0-9]+$/i.test(req.params.id)) throw notFound();
+  if (!(await prisma.reportRun.findFirst({ where: { id: req.params.id, report: visibleReport(req) }, select: { id: true } }))) throw notFound();
   const file = path.join(runDir(req.params.id), req.params.file);
   const info = await stat(file).catch(() => null);
   if (!info) throw notFound("La imagen ya no está disponible");
@@ -377,13 +393,13 @@ reportsRouter.get("/runs/:id/images/:file", async (req, res) => {
 
 reportsRouter.get("/runs/:id/excel", async (req, res) => {
   if (!/^[a-z0-9]+$/i.test(req.params.id)) throw notFound();
-  const run = await prisma.reportRun.findUnique({ where: { id: req.params.id }, select: { attachment: true } });
+  const run = await prisma.reportRun.findFirst({ where: { id: req.params.id, report: visibleReport(req) }, select: { attachment: true } });
   const file = path.join(runDir(req.params.id), "report.xlsx");
   if (!run?.attachment || !(await stat(file).catch(() => null))) throw notFound("El Excel ya no está disponible");
   res.download(file, run.attachment);
 });
 
-// ── Conexiones (CRM, cuenta de Google, WhatsApp) ──
+// ── Conexiones (CRM y cuenta de Google) ──
 
 reportsRouter.get("/integrations", manage, async (_req, res) => {
   res.json(await publicIntegrations());
@@ -397,11 +413,21 @@ reportsRouter.put("/integrations", manage, async (req, res) => {
 
 reportsRouter.post("/integrations/test-email", manage, async (req, res) => {
   const { to } = z.object({ to: z.string().trim().email("Correo inválido") }).parse(req.body);
-  await sendEmail({
+  const brand = await emailBrand();
+  const who = currentUser(req).name.replace(/[&<>"]/g, "");
+  const { simulated } = await sendEmail({
     to: [to],
     subject: "Prueba del Centro de Reportes",
-    html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#171717;"><p>¡Listo! El Portal DreamTeam ya puede enviar reportes desde esta cuenta.</p><p style="color:#737373;font-size:12px;">Enviado por ${currentUser(req).name}.</p></div>`,
+    html: emailDocument(
+      brand.email,
+      emailHeader(brand.email, { kicker: "Centro de Reportes", title: "Correo de prueba" }) +
+        `<p style="font-size:14px;line-height:1.6;margin:0 0 8px;">¡Listo! El portal ya puede enviar reportes desde esta cuenta, con el logo y los colores de Marca empresa.</p>
+        <p style="font-size:12px;color:#737373;margin:0;">Enviado por ${who}.</p>`,
+      640,
+    ),
+    attachments: brand.attachments,
   });
+  if (simulated) throw badRequest("El correo está en modo simulado (SMTP_HOST=mock en server/.env): no salió nada. Carga la cuenta de correo aquí.");
   await audit(req, "reports.test_email", "report", { detail: to });
   res.json({ ok: true });
 });
@@ -413,12 +439,3 @@ reportsRouter.post("/integrations/test-crm", manage, async (req, res) => {
   res.json({ ok: true, total: sales.length, ms: Date.now() - started });
 });
 
-reportsRouter.get("/whatsapp", manage, async (_req, res) => {
-  res.json(await whatsappQr());
-});
-
-reportsRouter.post("/whatsapp/reset", manage, async (req, res) => {
-  await whatsappReset();
-  await audit(req, "reports.whatsapp_reset", "report");
-  res.json({ ok: true });
-});

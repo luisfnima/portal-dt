@@ -26,12 +26,6 @@ export const env = {
     /** Solo desarrollo: genera ventas ficticias en lugar de consultar el CRM */
     demo: process.env.CRM_DEMO === "1",
   },
-  /** Evolution API (WhatsApp) */
-  evolution: {
-    url: opt("EVOLUTION_API_URL")?.replace(/\/+$/, ""),
-    apiKey: opt("EVOLUTION_API_KEY"),
-    instance: opt("EVOLUTION_INSTANCE") ?? "dreamteam",
-  },
   /** Correo saliente de los reportes (Google Workspace: smtp.gmail.com + contraseña de aplicación). SMTP_HOST=mock simula en desarrollo */
   smtp: {
     host: opt("SMTP_HOST"),
@@ -44,4 +38,9 @@ export const env = {
   chromePath: opt("CHROME_PATH"),
   /** Imágenes de las ejecuciones (vistas previas e historial) */
   storageDir: opt("STORAGE_DIR") ?? "storage",
+  /** Reportes administrativos: API de grabaciones de SICA (se puede cargar desde el portal) */
+  sica: {
+    url: opt("SICA_URL") ?? "https://sicacentercrm.com/ws/Service.svc/Recordings",
+    token: opt("SICA_TOKEN"),
+  },
 };

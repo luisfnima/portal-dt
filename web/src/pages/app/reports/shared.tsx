@@ -46,9 +46,10 @@ export type Report = {
   id: string;
   name: string;
   description: string | null;
-  kind: "CRM" | "SCREENSHOT";
+  kind: "CRM" | "SCREENSHOT" | "SICA";
   template: string | null;
-  config: Definition;
+  /** CRM: la definición. SICA: solo usa `period` (mes en curso o anterior) */
+  config: Definition & { period?: SicaPeriod };
   active: boolean;
   times: string;
   daysOfWeek: number[];
@@ -63,7 +64,9 @@ export type Report = {
   nextRunAt: string | null;
 };
 
-export type RecipientKind = "EMAIL" | "WHATSAPP" | "WHATSAPP_GROUP";
+export type SicaPeriod = "current" | "previous";
+
+export type RecipientKind = "EMAIL";
 export type Recipient = {
   id: string;
   name: string;
@@ -134,7 +137,7 @@ export function RunStatusBadge({ status, preview }: { status: RunStatus; preview
   );
 }
 
-export const RECIPIENT_KIND_LABEL: Record<RecipientKind, string> = { EMAIL: "Correo", WHATSAPP: "WhatsApp", WHATSAPP_GROUP: "Grupo de WhatsApp" };
+export const RECIPIENT_KIND_LABEL: Record<RecipientKind, string> = { EMAIL: "Correo" };
 
 export const DAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 

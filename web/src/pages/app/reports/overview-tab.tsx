@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, CircleSlash, Cpu, FileText, MessageCircle, XCircle } from "lucide-react";
+import { CalendarClock, CheckCircle2, CircleSlash, Cpu, FileText, XCircle } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { Kpi } from "@/components/charts";
@@ -16,18 +16,9 @@ type Overview = {
   upcoming: { reportId: string; name: string; kind: string; at: string }[];
   recent: { id: string; type: RunType; status: RunStatus; createdAt: string; records: number | null; errorMessage: string | null; report: { name: string } }[];
   worker: { lastSeen: string | null; online: boolean };
-  whatsapp: { state: string; at?: string; error?: string };
   schedulerEnabled: boolean;
 };
 
-const WA_LABEL: Record<string, string> = {
-  connected: "Conectado",
-  connecting: "Esperando escaneo del QR",
-  disconnected: "Desconectado",
-  not_configured: "Sin configurar",
-  error: "Sin respuesta",
-  unknown: "Sin datos aún",
-};
 
 function StatusRow({ icon: Icon, title, ok, detail, action }: { icon: typeof Cpu; title: string; ok: boolean; detail: string; action?: React.ReactNode }) {
   return (
@@ -99,12 +90,6 @@ export function OverviewTab({ onOpenRun }: { onOpenRun: (id: string) => void }) 
                   />
                 )
               }
-            />
-            <StatusRow
-              icon={MessageCircle}
-              title="WhatsApp"
-              ok={data.whatsapp.state === "connected"}
-              detail={`${WA_LABEL[data.whatsapp.state] ?? data.whatsapp.state}${data.whatsapp.at ? ` · revisado ${timeAgo(data.whatsapp.at).toLowerCase()}` : ""}`}
             />
           </div>
         </Card>

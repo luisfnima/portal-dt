@@ -11,7 +11,7 @@ import { RUN_TYPE_LABEL, RunStatusBadge, formatDuration, type RunDetail } from "
 
 const STEPS = [
   { key: "SCHEDULER", label: "En cola" },
-  { key: "CRM", label: "Datos del CRM" },
+  { key: "CRM", label: "Datos" },
   { key: "RENDER", label: "Imagen y Excel" },
   { key: "SEND", label: "Envío" },
   { key: "SYSTEM", label: "Listo" },
@@ -141,7 +141,7 @@ export function RunDrawer({ runId, onClose }: { runId: string | null; onClose: (
                       </TabsTrigger>
                     )}
                     <TabsTrigger value="images">
-                      <ImageIcon /> Imagen WhatsApp
+                      <ImageIcon /> Imagen
                     </TabsTrigger>
                     {run.attachment && (
                       <TabsTrigger value="excel">
@@ -164,7 +164,7 @@ export function RunDrawer({ runId, onClose }: { runId: string | null; onClose: (
                         <FileSpreadsheet className="size-8 text-success" />
                         <div className="grid flex-1">
                           <span className="text-sm font-medium">{run.attachment}</span>
-                          <span className="text-13 text-muted-foreground">Se adjunta en el correo{run.imageFiles.length ? "" : " y se envía como documento por WhatsApp"}.</span>
+                          <span className="text-13 text-muted-foreground">Se adjunta en el correo.</span>
                         </div>
                         <Button variant="outline" onClick={downloadExcel}>
                           <Download /> Descargar

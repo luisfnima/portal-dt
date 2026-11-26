@@ -28,7 +28,7 @@ const COLORS = ["#DC2626", "#E11D48", "#0A0A0A", "#374151", "#6B7280", "#15803D"
 const invalidate = [["admin", "roles"], ["admin", "lookups"], ["portal", "modules"], ["me"]];
 
 export function RolesPage() {
-  useDocumentTitle("Roles");
+  useDocumentTitle("Roles y accesos");
   const { data, isLoading } = useQuery({ queryKey: ["admin", "roles"], queryFn: () => api.get<Role[]>("/roles") });
   const { data: lookups } = useQuery({ queryKey: ["admin", "lookups"], queryFn: () => api.get<Lookups>("/admin/lookups") });
   const { run } = useAction();
@@ -39,7 +39,7 @@ export function RolesPage() {
   return (
     <>
       <PageHeader
-        title="Roles"
+        title="Roles y accesos"
         description="Qué módulos ve cada rol en su panel. Solo el Administrador puede crear, editar o borrar."
         actions={
           <>

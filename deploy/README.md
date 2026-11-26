@@ -7,7 +7,7 @@ El portal queda en `/var/www/portal`, corre como el usuario de sistema `portal` 
 | --- | --- |
 | `nginx-portal.conf` | `/etc/nginx/sites-available/portal.dreamteam.com.pe` |
 | `portal-api.service` | `/etc/systemd/system/portal-api.service` |
-| `portal-worker.service` | `/etc/systemd/system/portal-worker.service` (Centro de Reportes) |
+| `portal-worker.service` | `/etc/systemd/system/portal-worker.service` (reportes, SICA, ventas del CRM y monitor) |
 | `env.production.example` | `/var/www/portal/server/.env` (con tus valores) |
 | `update.sh` | se ejecuta después de cada subida |
 | `backup.sh` | respaldo diario por cron |
@@ -71,7 +71,7 @@ nano /var/www/portal/server/.env
 
 ## 4. Servicios e instalación
 
-El portal corre como dos servicios: `portal-api` (la web y el API) y `portal-worker` (programa y envía los reportes con Chromium).
+El portal corre como dos servicios: `portal-api` (la web y el API) y `portal-worker` (envía los reportes con Chromium y mantiene al día las ventas del CRM y el consumo de SICA). Si `portal-worker` se detiene, el Dashboard de ventas y el Reporte de consumo se quedan congelados.
 
 ```bash
 sed -i 's/\r$//' /var/www/portal/deploy/*.sh
@@ -131,7 +131,7 @@ Prueba el respaldo una vez a mano: `bash /var/www/portal/deploy/backup.sh`.
 2. Ingresa con el administrador.
 3. **Administración → Módulos**: revisa las URLs de cada módulo (el CRM está con la IP del VPS; cámbiala si tiene dominio).
 4. **Administración → Usuarios**: crea un asesor de prueba e ingresa con él en otra ventana.
-5. **Centro de Reportes → Conexiones**: carga la cuenta de Google (correo + contraseña de aplicación), la API key del CRM y, si usarás WhatsApp, la Evolution API. Usa “Probar” en cada una.
+5. **Centro de Reportes → Conexiones**: carga la cuenta de correo (correo del dominio por SMTP o Gmail con contraseña de aplicación) y la API key del CRM. Usa “Probar” en cada una. Luego **Reportes administrativos → Reporte de consumo → Conexión SICA**: carga el token de SICA, revisa las tarifas y define a quién avisar si algo deja de actualizarse.
 6. **Centro de Reportes → Reportes**: los 6 reportes del Apps Script ya están creados y pausados. Asígnales destinatarios, revisa la vista previa y actívalos. En el Resumen, “Worker de reportes” debe estar en verde.
 7. **Configuración → Red**: si vas a limitar el acceso a la oficina, agrega primero la IP pública de la oficina y luego activa la restricción.
 

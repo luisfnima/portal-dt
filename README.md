@@ -3,7 +3,9 @@
 Una sola plataforma para los colaboradores de DreamTeam Contact Center, es decir, quienes ya ingresaron a la empresa (pasaron su OJT). Las postulaciones se gestionan en DreamTeam Campus, no aquí. La dirección principal (`/`) lleva al inicio de sesión.
 
 - **Panel de colaboradores** (`/app`): quien no es Administrador entra a un inicio sin barra lateral, con un bloque con foto por cada módulo de su rol (la foto se elige en Administración → Módulos). Cada persona ve los módulos de su rol (CRM, Reportes, Campus, Correo, Directorio, Comunicados…), con favoritos, accesos rápidos y buscador `Ctrl K`.
-- **Centro de Reportes** (módulo del panel): reportes del CRM que salen solos por correo (desde una cuenta de Google) y WhatsApp, con el contenido, los destinatarios y los horarios que se definen desde la pantalla.
+- **Dashboard de ventas** (módulo del panel): las ventas del CRM (cada ficha es una venta) cruzadas con las llamadas de SICA, en 7 vistas: Hoy, Mes, Calidad de venta, Personas, Eficiencia, Objetivos y Fichas con el audio del contrato.
+- **Centro de Reportes** (módulo del panel): reportes que salen solos por correo (cuenta de Google o el correo del dominio por SMTP), con el contenido, los destinatarios y los horarios que se definen desde la pantalla.
+- **Reportes administrativos** (solo Administrador): Reporte de consumo, el costo telefónico de SICA por campaña y operador.
 - **Administración** (`/admin`): módulos, usuarios, roles y permisos, comunicados, auditoría y configuración, cada una protegida por su permiso.
 
 Reemplaza la "Consola de Colaboradores" del repo DT-deployment, cuyo login vivía en el JavaScript del navegador. Aquí el acceso, los permisos y la restricción por IP se validan en el servidor.
@@ -23,9 +25,8 @@ Requisitos: Node 22+ y PostgreSQL 14+ corriendo en tu máquina.
 
    ```bash
    DATABASE_URL="postgresql://portal:portal@localhost:5432/portal"
-   CRM_DEMO=1            # ventas ficticias, no consulta el CRM real
-   SMTP_HOST=mock        # simula el envío de correos
-   EVOLUTION_API_URL=mock # simula WhatsApp
+   CRM_DEMO=1            # opcional: ventas ficticias en el Centro de Reportes (no consulta el CRM real)
+   SMTP_HOST=mock        # opcional: simula el envío de correos mientras no cargues una cuenta en Conexiones
    ```
 
 3. Instala dependencias, aplica el esquema y carga datos de ejemplo:
@@ -37,7 +38,7 @@ Requisitos: Node 22+ y PostgreSQL 14+ corriendo en tu máquina.
 4. Arranca API, worker y web:
 
    ```bash
-   npm run dev     # API en :4100, worker de reportes y web en http://localhost:5174
+   npm run dev     # API en :4100, worker (reportes, SICA, ventas) y web en http://localhost:5174
    ```
 
    Si quieres generar PDF o capturas de pantalla de reportes, instala el navegador de Playwright una vez: `npx playwright install chromium`.
@@ -73,14 +74,29 @@ Reemplaza al Report Center y a los Apps Script de reportes. Cada reporte es una 
 - **Fuente**: campaña del CRM (`/api/export/sales`).
 - **Filtros**: campo, condición (igual, alguno de, es hoy, de este mes, últimos N días…) y valor. “Leer campos del CRM” sugiere los campos y valores reales.
 - **Agrupación** (por supervisor u otro campo), **columnas** con formato e **indicadores** por sección.
-- **Salidas**: reporte en el cuerpo del correo, imagen para WhatsApp y Excel (una hoja por grupo o una sola).
-- **Envío**: horarios y días (hora de Lima), destinatarios (correos, números o grupos de WhatsApp), asunto y texto con variables `{reporte} {subtitulo} {fecha} {total}`, reintentos y “no enviar si está vacío”.
+- **Salidas**: reporte en el cuerpo del correo, imagen y Excel (una hoja por grupo o una sola).
+- **Envío**: horarios y días (hora de Lima), destinatarios (correos), asunto con variables `{reporte} {subtitulo} {fecha} {total}`, reintentos y “no enviar si está vacío”.
+- **Consumo telefónico (SICA)**: plantilla del Centro de Reportes que envía el Reporte de consumo del mes en curso o del anterior (solo correo, solo Administrador).
 
 Los 6 reportes del Apps Script (PDT de instalar, Seguimiento BO, Instaladas, Canceladas, En proceso, Ventas del mes BO) vienen como plantillas. También hay reportes de **captura de pantalla** con login (contraseñas cifradas).
 
 La ejecución la hace `server/src/worker.ts`, un proceso aparte del API: revisa los horarios, procesa la cola (programados, “Enviar ahora”, pruebas y vistas previas), reintenta y guarda bitácora, imágenes y Excel de cada envío por 30 días.
 
-Las conexiones (cuenta de Google, API key del CRM, Evolution API) se cargan en **Centro de Reportes → Conexiones** y se guardan cifradas. En local, `server/.env` trae `CRM_DEMO=1`, `SMTP_HOST=mock` y `EVOLUTION_API_URL=mock`: ventas ficticias y envíos simulados, sin tocar datos reales.
+Las conexiones (cuenta de correo y API key del CRM) se cargan en **Centro de Reportes → Conexiones** y se guardan cifradas. Todos los correos llevan el logo, la paleta y la fuente de **Administración → Configuración → Marca empresa**.
+
+## Procesos automáticos (worker)
+
+| Qué | Cada cuánto | Dónde se ve |
+|---|---|---|
+| Reportes programados | Cada minuto revisa horarios | Centro de Reportes → Resumen |
+| Ventas del CRM → Dashboard de ventas | 5 min (últimos 90 días) y completo cada 6 h | Dashboard de ventas, arriba a la derecha |
+| Llamadas de SICA → Reporte de consumo | 15 min (hoy y ayer) y repaso diario de los 7 días anteriores | Reportes administrativos → Conexión SICA → Monitor |
+| Promedio de 3 meses para objetivos | Día 1 de cada mes | Dashboard de ventas → Objetivos |
+| Monitor | 5 min: si SICA o el CRM se atrasan más de 30 min, avisa por correo | Reportes administrativos → Conexión SICA → Monitor y avisos |
+
+## Organización del portal
+
+Las secciones siguen la jornada del colaborador: **Ventas** (CRM → Dashboard → Reportes), **Equipo**, **Comunidad**, **Herramientas** y **Gestión** (solo Administrador). Se definen en `MODULE_LAYOUT` (`server/src/lib/defaults.ts`) y se aplican una vez por versión al arrancar; después el Administrador puede reordenar a mano. Las subpáginas del menú lateral (p. ej. Reportes administrativos → Reporte de consumo) están en `MODULE_SUBPAGES` (`web/src/lib/modules.ts`).
 
 Permisos: quién ve el módulo lo decide la configuración del módulo; crear, editar, enviar y configurar conexiones es solo del Administrador.
 
@@ -127,8 +143,10 @@ server/   API Express 5 + Prisma (PostgreSQL en local y en producción)
   prisma/schema.prisma   modelo de datos
   prisma/bootstrap.ts    roles, módulos y ajustes iniciales
   src/routes/            auth, portal (colaborador), modules, users, roles, announcements, admin, settings, reports
-  src/reports/           motor de reportes: definición, CRM, HTML, Excel, Playwright, correo, WhatsApp
-  src/worker.ts          worker del Centro de Reportes
+  src/reports/           motor de reportes: definición, CRM, HTML, Excel, Playwright, correo
+  src/sales/             Dashboard de ventas: sincronización del CRM, reglas de negocio e indicadores
+  src/admin-reports/     Reporte de consumo: descarga de SICA, tarifas y correo
+  src/worker.ts          worker: reportes, sincronización de SICA y del CRM, monitor
   src/lib/               auth, permisos, IP, auditoría, ajustes, cifrado
 web/      React 19 + Vite + Tailwind 4 + componentes estilo shadcn/ui (Radix)
   src/pages/app/         panel de colaboradores

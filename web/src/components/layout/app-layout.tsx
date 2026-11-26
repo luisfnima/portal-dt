@@ -21,7 +21,7 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import { useAuth } from "@/providers/auth";
 import type { Permission, PortalModule } from "@/lib/types";
 import { ModuleIcon } from "@/lib/icons";
-import { groupBySection, useMyModules, useOpenModule } from "@/lib/modules";
+import { MODULE_SUBPAGES, SUBPAGE_PARAM, groupBySection, useMyModules, useOpenModule } from "@/lib/modules";
 import { NoAccess } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -31,15 +31,18 @@ import { NotificationBell } from "./notification-bell";
 
 type AdminItem = { to: string; label: string; icon: LucideIcon; permission: Permission; end?: boolean };
 
-/** Administración del portal: cada página exige su permiso */
+/**
+ * Administración del portal, en el orden en que se piensa: cómo se usa → quién entra → qué ve →
+ * qué se publica → cómo se configura → qué pasó. Cada página exige su permiso.
+ */
 export const ADMIN_ITEMS: AdminItem[] = [
-  { to: "/admin", label: "Dashboard", icon: LayoutDashboard, permission: "dashboard.view", end: true },
-  { to: "/admin/modulos", label: "Módulos", icon: LayoutGrid, permission: "modules.manage" },
+  { to: "/admin", label: "Uso del portal", icon: LayoutDashboard, permission: "dashboard.view", end: true },
   { to: "/admin/usuarios", label: "Usuarios", icon: UserCog, permission: "users.manage" },
-  { to: "/admin/roles", label: "Roles", icon: ShieldCheck, permission: "roles.manage" },
-  { to: "/admin/comunicados", label: "Comunicados", icon: Megaphone, permission: "announcements.manage" },
-  { to: "/admin/auditoria", label: "Auditoría", icon: FileClock, permission: "audit.view" },
+  { to: "/admin/roles", label: "Roles y accesos", icon: ShieldCheck, permission: "roles.manage" },
+  { to: "/admin/modulos", label: "Módulos", icon: LayoutGrid, permission: "modules.manage" },
+  { to: "/admin/comunicados", label: "Publicar comunicados", icon: Megaphone, permission: "announcements.manage" },
   { to: "/admin/configuracion", label: "Configuración", icon: Settings, permission: "settings.manage" },
+  { to: "/admin/auditoria", label: "Auditoría", icon: FileClock, permission: "audit.view" },
 ];
 
 const CRUMBS: Record<string, string> = {
@@ -47,8 +50,8 @@ const CRUMBS: Record<string, string> = {
   admin: "Administración",
   modulos: "Módulos",
   usuarios: "Usuarios",
-  roles: "Roles",
-  comunicados: "Comunicados",
+  roles: "Roles y accesos",
+  comunicados: "Publicar comunicados",
   auditoria: "Auditoría",
   configuracion: "Configuración",
 };
@@ -76,8 +79,48 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
 
 function ModuleNavItem({ module, onNavigate }: { module: PortalModule; onNavigate?: () => void }) {
   const open = useOpenModule();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const isActive = pathname === `/app/m/${module.key}`;
+  const subpages = module.type === "INTERNAL" ? MODULE_SUBPAGES[module.internalKey ?? ""] : undefined;
+  if (subpages?.length) {
+    const currentSub = new URLSearchParams(search).get(SUBPAGE_PARAM) ?? subpages[0]!.key;
+    return (
+      <li>
+        <button
+          type="button"
+          onClick={() => {
+            open(module);
+            onNavigate?.();
+          }}
+          className={cn(navClass(false), "w-full text-left", isActive && "text-white")}
+          aria-expanded="true"
+        >
+          <ModuleIcon name={module.icon} className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground")} />
+          <span className="flex-1 truncate">{module.name}</span>
+        </button>
+        {/* Subnivel: una línea guía a la izquierda y cada subpágina indentada */}
+        <ul className="mt-0.5 ml-5 grid gap-0.5 border-l border-sidebar-border pl-2">
+          {subpages.map((s) => {
+            const subActive = isActive && currentSub === s.key;
+            return (
+              <li key={s.key}>
+                <Link
+                  to={`/app/m/${module.key}?${SUBPAGE_PARAM}=${s.key}`}
+                  onClick={onNavigate}
+                  title={s.description}
+                  aria-current={subActive ? "page" : undefined}
+                  className={cn(navClass(subActive), "h-8 gap-2 px-2.5 text-[12.5px]")}
+                >
+                  <span className="flex-1 truncate">{s.label}</span>
+                  {subActive && <span className="size-1.5 rounded-full bg-brand" />}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </li>
+    );
+  }
   return (
     <li>
       <button

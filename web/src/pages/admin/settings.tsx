@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Globe, KeyRound, Palette, Plus, Save, Trash2, X } from "lucide-react";
+import { AlertTriangle, Building2, Globe, KeyRound, Palette, Plus, Save, Trash2, X } from "lucide-react";
+import { BrandTab } from "./brand-tab";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { useDocumentTitle } from "@/providers/branding";
@@ -67,7 +68,10 @@ export function SettingsPage() {
       <Tabs defaultValue="marca" className="grid gap-6">
         <TabsList className="w-fit">
           <TabsTrigger value="marca">
-            <Palette /> Marca
+            <Palette /> Marca del portal
+          </TabsTrigger>
+          <TabsTrigger value="empresa">
+            <Building2 /> Marca empresa
           </TabsTrigger>
           <TabsTrigger value="acceso">
             <KeyRound /> Acceso
@@ -109,6 +113,10 @@ export function SettingsPage() {
               </Field>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="empresa">
+          <BrandTab />
         </TabsContent>
 
         <TabsContent value="acceso" className="grid gap-6">

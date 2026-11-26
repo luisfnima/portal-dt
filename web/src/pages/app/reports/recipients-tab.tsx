@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Mail, MessageCircle, Pencil, Plus, Power, Trash2, Users } from "lucide-react";
+import { Mail, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { DataTable, RowActions } from "@/components/data-table";
@@ -13,7 +13,6 @@ import { timeAgo } from "@/lib/utils";
 import { RECIPIENT_KIND_LABEL, useCanManageReports, type Recipient, type RecipientKind, type Report } from "./shared";
 
 const invalidate = [["reports", "recipients"], ["reports", "list"]];
-const KIND_ICON = { EMAIL: Mail, WHATSAPP: MessageCircle, WHATSAPP_GROUP: Users } as const;
 
 type Form = { name: string; description: string; kind: RecipientKind; value: string; active: boolean; windowStart: string; windowEnd: string; reportIds: string[] };
 const EMPTY: Form = { name: "", description: "", kind: "EMAIL", value: "", active: true, windowStart: "", windowEnd: "", reportIds: [] };
@@ -42,42 +41,18 @@ function RecipientSheet({ value, onClose, reports }: { value: Recipient | "new" 
     if (ok) onClose();
   };
 
-  const placeholder = { EMAIL: "nombre@dreamteam.com.pe", WHATSAPP: "51987654321", WHATSAPP_GROUP: "120363…@g.us" }[form.kind];
-  const hint = {
-    EMAIL: "Recibe el reporte en el cuerpo del correo, con el Excel adjunto si corresponde.",
-    WHATSAPP: "Con código de país y sin espacios: 51 para Perú, 34 para España.",
-    WHATSAPP_GROUP: "El id del grupo que muestra Evolution API (termina en @g.us).",
-  }[form.kind];
 
   return (
     <Sheet open={!!value} onOpenChange={(o) => !o && onClose()}>
       <SheetContent>
-        <SheetHeader title={isNew ? "Nuevo destinatario" : "Editar destinatario"} description="Una persona, una lista o un grupo que recibe reportes." />
+        <SheetHeader title={isNew ? "Nuevo destinatario" : "Editar destinatario"} description="Un correo (de una persona o de una lista) que recibe reportes." />
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <SheetBody className="grid content-start gap-5">
             <Field label="Nombre">
               <Input value={form.name} onChange={(e) => set("name", e.target.value)} required autoFocus placeholder="Gerencia comercial" />
             </Field>
-            <Field label="Canal">
-              <div className="grid grid-cols-3 gap-2">
-                {(Object.keys(RECIPIENT_KIND_LABEL) as RecipientKind[]).map((k) => {
-                  const Icon = KIND_ICON[k];
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => set("kind", k)}
-                      className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-13 font-medium hover:bg-accent ${form.kind === k ? "border-foreground bg-accent" : ""}`}
-                      aria-pressed={form.kind === k}
-                    >
-                      <Icon className="size-4" /> {RECIPIENT_KIND_LABEL[k]}
-                    </button>
-                  );
-                })}
-              </div>
-            </Field>
-            <Field label={form.kind === "EMAIL" ? "Correo" : form.kind === "WHATSAPP" ? "Número" : "Id del grupo"} hint={hint}>
-              <Input value={form.value} onChange={(e) => set("value", e.target.value)} placeholder={placeholder} required type={form.kind === "EMAIL" ? "email" : "text"} />
+            <Field label="Correo" hint="Recibe el reporte en el cuerpo del correo, con el Excel adjunto si corresponde.">
+              <Input value={form.value} onChange={(e) => set("value", e.target.value)} placeholder="nombre@dreamteam.com.pe" required type="email" />
             </Field>
             <Field label="Nota (opcional)">
               <Input value={form.description} onChange={(e) => set("description", e.target.value)} />
@@ -129,11 +104,10 @@ export function RecipientsTab() {
       accessorKey: "name",
       header: "Destinatario",
       cell: ({ row: { original: r } }) => {
-        const Icon = KIND_ICON[r.kind];
         return (
           <div className="flex items-center gap-3">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted">
-              <Icon className="size-4" />
+              <Mail className="size-4" />
             </span>
             <div className="grid min-w-0">
               <span className="font-medium">{r.name}</span>

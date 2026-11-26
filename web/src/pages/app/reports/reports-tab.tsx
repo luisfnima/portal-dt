@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
-import { Camera, Copy, Eye, FileText, Pencil, Plus, Power, Send, SendHorizonal, Trash2 } from "lucide-react";
+import { Camera, Copy, Eye, FileText, Pencil, Plus, Power, Send, SendHorizonal, Trash2, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { DataTable, RowActions } from "@/components/data-table";
@@ -18,6 +18,7 @@ const invalidate = [["reports", "list"], ["reports", "overview"]];
 /** Selector de plantilla al crear un reporte */
 function TemplatePicker({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (t: EditorTarget) => void }) {
   const { data: meta } = useReportsMeta();
+  const manage = useCanManageReports();
   if (!meta) return null;
   const base = {
     description: null,
@@ -63,6 +64,29 @@ function TemplatePicker({ open, onOpenChange, onPick }: { open: boolean; onOpenC
         targets: [{ url: "", loginUrl: "", username: "", password: "" }],
       },
     },
+    // Solo el Administrador ve (y crea) reportes de consumo telefónico
+    ...(manage
+      ? [
+          {
+            key: "sica",
+            name: "Consumo telefónico (SICA)",
+            description: "Coste de las llamadas por campaña: predictivo o manual, menos o más de un minuto. Solo por correo y solo lo ve el Administrador.",
+            icon: Wallet,
+            draft: {
+              ...base,
+              name: "Consumo telefónico",
+              subtitle: null,
+              kind: "SICA" as const,
+              template: "sica",
+              config: { ...meta.blank, period: "current" as const },
+              times: "08:00",
+              daysOfWeek: [1, 2, 3, 4, 5, 6],
+              emailSubject: "📞 {reporte} — {fecha}",
+              skipIfEmpty: false,
+            },
+          },
+        ]
+      : []),
   ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -169,9 +193,10 @@ export function ReportsTab({ onOpenRun }: { onOpenRun: (id: string) => void }) {
         <div className="grid min-w-0 gap-0.5">
           <span className="flex items-center gap-2 font-medium">
             {r.kind === "SCREENSHOT" && <Camera className="size-3.5 text-muted-foreground" />}
+            {r.kind === "SICA" && <Wallet className="size-3.5 text-muted-foreground" />}
             {r.name}
           </span>
-          <span className="truncate text-xs text-muted-foreground">{r.subtitle || r.description || (r.kind === "SCREENSHOT" ? "Captura de pantalla" : "Ventas del CRM")}</span>
+          <span className="truncate text-xs text-muted-foreground">{r.subtitle || r.description || (r.kind === "SCREENSHOT" ? "Captura de pantalla" : r.kind === "SICA" ? `Consumo telefónico · ${r.config.period === "previous" ? "mes anterior" : "mes en curso"}` : "Ventas del CRM")}</span>
         </div>
       ),
     },
@@ -188,11 +213,9 @@ export function ReportsTab({ onOpenRun }: { onOpenRun: (id: string) => void }) {
       cell: ({ row: { original: r } }) => {
         const list = (recipients ?? []).filter((x) => r.recipientIds.includes(x.id));
         const emails = list.filter((x) => x.kind === "EMAIL").length;
-        const wa = list.length - emails;
         return (
           <div className="flex flex-wrap gap-1">
             {emails > 0 && <Badge variant="outline">{emails} correo{emails === 1 ? "" : "s"}</Badge>}
-            {wa > 0 && <Badge variant="outline">{wa} WhatsApp</Badge>}
             {r.kind === "CRM" && r.config.output?.excel !== "none" && <Badge variant="outline">Excel</Badge>}
             {!list.length && <span className="text-xs text-warning">Sin destinatarios</span>}
           </div>

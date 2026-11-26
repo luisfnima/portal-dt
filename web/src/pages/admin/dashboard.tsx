@@ -13,14 +13,14 @@ import { timeAgo } from "@/lib/utils";
 import { ACTION_LABEL } from "./audit";
 
 export function AdminDashboardPage() {
-  useDocumentTitle("Dashboard");
+  useDocumentTitle("Uso del portal");
   const { can } = useAuth();
   const { data } = useQuery({ queryKey: ["admin", "dashboard"], queryFn: () => api.get<Dashboard>("/admin/dashboard"), refetchInterval: 60_000 });
 
   if (!data) {
     return (
       <>
-        <PageHeader title="Dashboard" description="Uso del portal" />
+        <PageHeader title="Uso del portal" description="Cómo se está usando el portal" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-32 rounded-xl" />
@@ -35,7 +35,7 @@ export function AdminDashboardPage() {
 
   return (
     <>
-      <PageHeader title="Dashboard" description="Cómo se está usando el portal. Se actualiza cada minuto." />
+      <PageHeader title="Uso del portal" description="Quién entra, qué módulos se usan y la actividad reciente. Se actualiza cada minuto." />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Personas que ingresaron hoy" value={data.peopleToday} hint={`${data.loginsToday} inicios de sesión`} icon={LogIn} />
         <Kpi label="Usuarios activos" value={data.activeUsers} hint={`de ${data.users} cuentas`} icon={UserCheck} />

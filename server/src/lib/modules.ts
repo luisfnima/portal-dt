@@ -9,8 +9,10 @@ export const MODULE_TYPES = ["INTERNAL", "LINK", "IFRAME"] as const;
 export const INTERNAL_SCREENS = [
   { key: "directorio", label: "Directorio del equipo", description: "Contactos del personal activo, con búsqueda por área" },
   { key: "comunicados", label: "Comunicados", description: "Todos los comunicados vigentes para el usuario" },
-  { key: "reportes", label: "Centro de Reportes", description: "Reportes del CRM programados por correo y WhatsApp" },
+  { key: "reportes", label: "Centro de Reportes", description: "Reportes del CRM programados por correo" },
   { key: "inventario", label: "Inventario", description: "Plano de sala, equipos, insumos del almacén, entregas e incidencias" },
+  { key: "ventas", label: "Dashboard de ventas", description: "Ventas del CRM: hoy, mes, calidad de venta, personas, eficiencia y objetivos" },
+  { key: "reportes-admin", label: "Reportes administrativos", description: "Reporte de consumo: consumo telefónico de SICA por campaña (solo Administrador)" },
   { key: "zona", label: "DreamZone", description: "Muro de la comunidad: publicaciones, votaciones, encuestas, dinámicas y fotos con comentarios" },
 ] as const;
 

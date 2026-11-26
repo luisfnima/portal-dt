@@ -11,7 +11,7 @@ export async function sendEmail(mail: { to: string[]; subject: string; html: str
   if (!emailReady(smtp)) throw new Error("El correo no está configurado: carga la cuenta de Google en Centro de Reportes → Conexiones.");
   if (isMock(smtp)) {
     await new Promise((r) => setTimeout(r, 300));
-    return;
+    return { simulated: true };
   }
   // Se recrea si cambió la cuenta desde el portal
   const key = `${smtp.host}|${smtp.port}|${smtp.user}|${smtp.pass}`;
@@ -24,10 +24,11 @@ export async function sendEmail(mail: { to: string[]; subject: string; html: str
   try {
     // Un solo correo con todos en "Para", como el Apps Script
     await transport.t.sendMail({ from: smtp.from, to: mail.to.join(", "), subject: mail.subject, html: mail.html, attachments: mail.attachments });
+    return { simulated: false };
   } catch (err) {
     const msg = (err as Error).message;
     if (/Invalid login|535|Username and Password not accepted/i.test(msg)) {
-      throw new Error("Google rechazó el acceso: usa una contraseña de aplicación (no la contraseña normal) y verifica que la cuenta tenga la verificación en dos pasos activa.");
+      throw new Error("El servidor de correo rechazó el usuario o la contraseña. Si es Gmail, usa una contraseña de aplicación (no la normal) con la verificación en dos pasos activa; si es otro servidor, la contraseña del buzón.");
     }
     throw new Error(`No se pudo enviar el correo: ${msg}`);
   }

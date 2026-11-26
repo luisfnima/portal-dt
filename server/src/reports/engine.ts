@@ -5,15 +5,16 @@ import { env } from "../lib/env.js";
 import { prisma } from "../lib/prisma.js";
 import { decryptPassword } from "../lib/vault.js";
 import { parseJson } from "../lib/json.js";
-import { getSettings } from "../lib/settings.js";
+import { emailBrand } from "../lib/brand.js";
 import { fetchSales } from "./crm.js";
 import { parseDefinition, runDefinition, type ReportData } from "./definition.js";
 import { renderReportEmail, renderReportHtml, renderScreenshotEmail } from "./html.js";
 import { buildExcel } from "./excel.js";
 import { captureTargets, htmlToPng, type Target } from "./browser.js";
-import { sendMedia } from "./whatsapp.js";
 import { sendEmail } from "./mailer.js";
 import { formatDay, limaTime, limaToday } from "./time.js";
+import { consumptionReport } from "../admin-reports/sica.js";
+import { monthFor, monthLabel, renderSicaEmail, type SicaPeriod } from "../admin-reports/sica-email.js";
 
 type Level = "INFO" | "SUCCESS" | "WARNING" | "ERROR";
 type Step = "SCHEDULER" | "CRM" | "RENDER" | "SEND" | "SYSTEM";
@@ -67,7 +68,7 @@ type Built = {
 
 async function buildCrmReport(run: ReportRun, report: Report): Promise<Built> {
   const def = parseDefinition(report.config);
-  const brand = (await getSettings()).platformName.replace(/^Portal\s+/i, "") || "DreamTeam";
+  const brand = await emailBrand();
   await log(run.id, "INFO", "CRM", `Consultando ventas del CRM${def.campaignId ? ` (campaña ${def.campaignId})` : ""}`);
   const sales = await fetchSales(def.campaignId);
   await log(run.id, "INFO", "CRM", `${sales.length} ventas recibidas; aplicando ${def.filters.length} filtro(s)`);
@@ -76,7 +77,8 @@ async function buildCrmReport(run: ReportRun, report: Report): Promise<Built> {
 
   const stamp = formatDay(limaToday()).replace(/\//g, "-");
   const base = `${safeName(report.name)}_${stamp}`;
-  const html = renderReportHtml(data, brand);
+  // Vista previa e imagen: logo como data URI; correo: logo incrustado (cid)
+  const html = renderReportHtml(data, brand.preview);
   const built: Built = { records: data.records, html, images: [], excel: null, email: null, title: data.title };
   if (!data.records) return built;
 
@@ -89,8 +91,11 @@ async function buildCrmReport(run: ReportRun, report: Report): Promise<Built> {
     built.excel = { name: `${base}.xlsx`, data: await buildExcel(data, def.output.excel) };
   }
   built.email = {
-    html: def.output.email ? renderReportEmail(data, brand) : renderScreenshotEmail(data.title, built.images.map((_, i) => ({ url: "", cid: `img${i}` })), brand),
+    html: def.output.email
+      ? renderReportEmail(data, brand.email)
+      : renderScreenshotEmail(data.title, built.images.map((_, i) => ({ url: "", cid: `img${i}` })), brand.email),
     attachments: [
+      ...brand.attachments,
       ...(def.output.email ? [] : built.images.map((img, i) => ({ filename: img.name, content: img.data, cid: `img${i}` }))),
       ...(built.excel ? [{ filename: built.excel.name, content: built.excel.data }] : []),
     ],
@@ -108,6 +113,7 @@ async function buildScreenshotReport(run: ReportRun, report: Report): Promise<Bu
   if (!shots.length) throw new Error("No se pudo capturar ninguna de las páginas");
   const base = safeName(report.name);
   const images = shots.map((s, i) => ({ name: `${base}_${i + 1}.png`, data: s.image, url: s.url }));
+  const brand = await emailBrand();
   return {
     records: images.length,
     html: null,
@@ -115,9 +121,29 @@ async function buildScreenshotReport(run: ReportRun, report: Report): Promise<Bu
     excel: null,
     title: report.name,
     email: {
-      html: renderScreenshotEmail(report.name, images.map((img, i) => ({ url: img.url ?? "", cid: `img${i}` }))),
-      attachments: images.map((img, i) => ({ filename: img.name, content: img.data, cid: `img${i}` })),
+      html: renderScreenshotEmail(report.name, images.map((img, i) => ({ url: img.url ?? "", cid: `img${i}` })), brand.email),
+      attachments: [...brand.attachments, ...images.map((img, i) => ({ filename: img.name, content: img.data, cid: `img${i}` }))],
     },
+  };
+}
+
+/** Consumo telefónico (SICA) del mes en curso o del anterior. Solo correo, coste por segundo exacto. */
+async function buildSicaReport(run: ReportRun, report: Report): Promise<Built> {
+  const cfg = parseJson<{ period?: SicaPeriod }>(report.config, {});
+  const month = monthFor(cfg.period === "previous" ? "previous" : "current");
+  const brand = await emailBrand();
+  await log(run.id, "INFO", "CRM", `Leyendo el consumo de SICA de ${monthLabel(month).toLowerCase()}`);
+  const data = await consumptionReport(month);
+  const total = data.total.costSec.mobile + data.total.costSec.fixed;
+  await log(run.id, "SUCCESS", "CRM", `${data.total.calls} llamadas en ${data.campaigns.length} campaña(s) · S/ ${total.toFixed(2)}`);
+  const opts = { title: report.name, subtitle: report.subtitle };
+  return {
+    records: data.total.calls,
+    html: renderSicaEmail(data, { ...opts, brand: brand.preview }),
+    images: [],
+    excel: null,
+    title: report.name,
+    email: { html: renderSicaEmail(data, { ...opts, brand: brand.email }), attachments: brand.attachments },
   };
 }
 
@@ -134,7 +160,12 @@ export async function executeRun(runId: string) {
   };
 
   try {
-    const built = report.kind === "SCREENSHOT" ? await buildScreenshotReport(run, report) : await buildCrmReport(run, report);
+    const built =
+      report.kind === "SCREENSHOT"
+        ? await buildScreenshotReport(run, report)
+        : report.kind === "SICA"
+          ? await buildSicaReport(run, report)
+          : await buildCrmReport(run, report);
 
     // Imágenes y Excel en disco para verlos y descargarlos desde el historial
     if (built.images.length || built.excel) {
@@ -166,6 +197,9 @@ export async function executeRun(runId: string) {
       for (const r of outside) await log(runId, "WARNING", "SEND", `Omitido ${r.name}: fuera de su horario (${r.windowStart}–${r.windowEnd})`);
       recipients = recipients.filter(insideWindow);
     }
+    // Los reportes salen solo por correo (destinatarios antiguos de otro canal se omiten)
+    for (const r of recipients.filter((x) => x.kind !== "EMAIL")) await log(runId, "WARNING", "SEND", `Omitido ${r.name}: los reportes solo se envían por correo`);
+    recipients = recipients.filter((r) => r.kind === "EMAIL");
     if (!recipients.length) throw new Error("No hay destinatarios activos para este envío");
 
     const vars = { reporte: built.title, subtitulo: report.subtitle ?? "", total: built.records };
@@ -179,36 +213,14 @@ export async function executeRun(runId: string) {
       const subject = fillTemplate(report.emailSubject || "{reporte} — {subtitulo} — {fecha} ({total} registros)", vars) + testTag;
       await log(runId, "INFO", "SEND", `Enviando correo a ${emails.length} destinatario(s): ${subject}`);
       try {
-        await sendEmail({ to: emails.map((r) => r.value), subject, ...built.email });
+        const { simulated } = await sendEmail({ to: emails.map((r) => r.value), subject, ...built.email });
         sent.push(...emails.map((r) => r.name));
         await prisma.recipient.updateMany({ where: { id: { in: emails.map((r) => r.id) } }, data: { lastDeliveryAt: new Date() } });
-        await log(runId, "SUCCESS", "SEND", "Correo enviado");
+        if (simulated) await log(runId, "WARNING", "SEND", "Correo SIMULADO: no salió nada (SMTP_HOST=mock en server/.env). Carga la cuenta de Google en Conexiones para enviar de verdad.");
+        else await log(runId, "SUCCESS", "SEND", "Correo enviado");
       } catch (err) {
         failed += emails.length;
         await log(runId, "ERROR", "SEND", (err as Error).message);
-      }
-    }
-
-    // WhatsApp: imagen(es) del reporte; si el reporte no tiene imagen, el Excel como documento
-    const caption = fillTemplate(report.caption || "📊 *{reporte}*\n{subtitulo}\n📅 {fecha} · {total} registros", vars) + testTag;
-    for (const r of recipients.filter((x) => x.kind !== "EMAIL")) {
-      await log(runId, "INFO", "SEND", `Enviando por WhatsApp a ${r.name}`);
-      try {
-        if (built.images.length) {
-          for (const [i, img] of built.images.entries()) {
-            await sendMedia(r.value, { data: img.data, fileName: img.name, type: "image", caption: built.images.length > 1 ? `${caption}\n(${i + 1}/${built.images.length})` : caption });
-          }
-        } else if (built.excel) {
-          await sendMedia(r.value, { data: built.excel.data, fileName: built.excel.name, type: "document", caption });
-        } else {
-          throw new Error("El reporte no genera imagen ni Excel para WhatsApp: activa una de esas salidas");
-        }
-        sent.push(r.name);
-        await prisma.recipient.update({ where: { id: r.id }, data: { lastDeliveryAt: new Date() } });
-        await log(runId, "SUCCESS", "SEND", `Entregado a ${r.name}`);
-      } catch (err) {
-        failed++;
-        await log(runId, "ERROR", "SEND", `${r.name}: ${(err as Error).message}`);
       }
     }
 

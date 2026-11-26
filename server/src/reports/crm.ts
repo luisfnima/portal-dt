@@ -24,19 +24,30 @@ export async function fetchSales(campaignId: number | null): Promise<Sale[]> {
   const { crm } = await getIntegrations();
   if (crm.demo) return demoSales();
   if (!crm.apiKey) throw new Error("Falta la API key del CRM: cárgala en Centro de Reportes → Conexiones.");
-  const url = new URL(crm.exportUrl);
-  url.searchParams.set("company_id", String(crm.companyId));
-  if (campaignId) url.searchParams.set("campaign_id", String(campaignId));
-  url.searchParams.set("limit", "5000");
-  let res: Response;
-  try {
-    res = await fetch(url, { headers: { "x-api-key": crm.apiKey, Accept: "application/json" }, signal: AbortSignal.timeout(30_000) });
-  } catch (err) {
-    throw new Error(`No se pudo conectar con el CRM: ${(err as Error).message}`);
+  // El CRM entrega como máximo 5000 fichas por consulta: se piden todas las páginas
+  // (Telefonía ya supera las 5000 y, sin paginar, se perdían ventas)
+  const all: Sale[] = [];
+  let total = 0;
+  for (let page = 0; page < 50; page++) {
+    const url = new URL(crm.exportUrl);
+    url.searchParams.set("company_id", String(crm.companyId));
+    if (campaignId) url.searchParams.set("campaign_id", String(campaignId));
+    url.searchParams.set("limit", "5000");
+    url.searchParams.set("offset", String(all.length));
+    let res: Response;
+    try {
+      res = await fetch(url, { headers: { "x-api-key": crm.apiKey, Accept: "application/json" }, signal: AbortSignal.timeout(60_000) });
+    } catch (err) {
+      throw new Error(`No se pudo conectar con el CRM: ${(err as Error).message}`);
+    }
+    if (!res.ok) throw new Error(`El CRM respondió ${res.status} ${res.statusText}`);
+    const json = (await res.json()) as { total?: number; data?: Sale[] };
+    if (page === 0) total = Number(json.total) || 0;
+    const rows = Array.isArray(json.data) ? json.data : [];
+    all.push(...rows);
+    if (!rows.length || (total && all.length >= total) || rows.length < 5000) break;
   }
-  if (!res.ok) throw new Error(`El CRM respondió ${res.status} ${res.statusText}`);
-  const json = (await res.json()) as { data?: Sale[] };
-  return Array.isArray(json.data) ? json.data : [];
+  return all;
 }
 
 // ── Datos ficticios para desarrollo (CRM_DEMO=1) ──

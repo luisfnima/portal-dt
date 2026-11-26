@@ -1,10 +1,10 @@
 import { prisma } from "./prisma.js";
-import { DEFAULT_MODULES, DEFAULT_ROLES } from "./defaults.js";
+import { DEFAULT_MODULES, DEFAULT_ROLES, MODULE_LAYOUT } from "./defaults.js";
 import { BASE_ROLE_KEYS, ROLE_MATRIX, type Grant } from "./role-matrix.js";
 import { normalizeAccess } from "./module-access.js";
 import { syncInventory } from "./inventory-migrate.js";
 
-const LATER_MODULE_KEYS = ["inventario", "dreamzone"];
+const LATER_MODULE_KEYS = ["inventario", "dreamzone", "reportes-admin"];
 
 /**
  * Deja la base alineada con la matriz fija de roles. Idempotente: se ejecuta en cada arranque del API.
@@ -60,11 +60,31 @@ export async function syncRoleMatrix() {
   return roles;
 }
 
+/**
+ * Reorganización del portal (secciones, orden y descripciones de MODULE_LAYOUT). Se aplica UNA vez por versión:
+ * después el Administrador puede reordenar a mano sin que el arranque se lo pise.
+ */
+const LAYOUT_VERSION = "2026-11-ventas";
+export async function applyModuleLayout() {
+  const done = await prisma.setting.findUnique({ where: { key: "modules.layout" } });
+  if (done && JSON.parse(done.value) === LAYOUT_VERSION) return;
+  for (const [key, l] of Object.entries(MODULE_LAYOUT)) {
+    await prisma.module.updateMany({ where: { key }, data: { section: l.section, order: l.order, description: l.description, badge: l.badge } });
+  }
+  await prisma.setting.upsert({
+    where: { key: "modules.layout" },
+    create: { key: "modules.layout", value: JSON.stringify(LAYOUT_VERSION) },
+    update: { value: JSON.stringify(LAYOUT_VERSION) },
+  });
+  console.log(`Portal reorganizado (${LAYOUT_VERSION}): Ventas · Equipo · Comunidad · Herramientas · Gestión`);
+}
+
 /** Todo lo que el API alinea al arrancar */
 export async function startupSync() {
   try {
     await syncRoleMatrix();
     await syncInventory();
+    await applyModuleLayout();
   } catch (err) {
     console.error("No se pudo sincronizar la matriz de roles / inventario:", err);
   }

@@ -10,12 +10,37 @@ Reemplaza la "Consola de Colaboradores" del repo DT-deployment, cuyo login viví
 
 ## Arranque local
 
-Requisitos: Node 20+.
+Requisitos: Node 22+ y PostgreSQL 14+ corriendo en tu máquina.
 
-```bash
-npm run setup   # instala dependencias, crea la base SQLite local y carga datos de ejemplo
-npm run dev     # API en :4100, worker de reportes y web en http://localhost:5174
-```
+1. Crea el usuario y la base de datos (con `psql` como superusuario `postgres`):
+
+   ```sql
+   CREATE USER portal WITH PASSWORD 'portal';
+   CREATE DATABASE portal OWNER portal ENCODING 'UTF8';
+   ```
+
+2. Crea `server/.env` (no viene en el repo) con al menos:
+
+   ```bash
+   DATABASE_URL="postgresql://portal:portal@localhost:5432/portal"
+   CRM_DEMO=1            # ventas ficticias, no consulta el CRM real
+   SMTP_HOST=mock        # simula el envío de correos
+   EVOLUTION_API_URL=mock # simula WhatsApp
+   ```
+
+3. Instala dependencias, aplica el esquema y carga datos de ejemplo:
+
+   ```bash
+   npm run setup
+   ```
+
+4. Arranca API, worker y web:
+
+   ```bash
+   npm run dev     # API en :4100, worker de reportes y web en http://localhost:5174
+   ```
+
+   Si quieres generar PDF o capturas de pantalla de reportes, instala el navegador de Playwright una vez: `npx playwright install chromium`.
 
 | Rol | Correo | Contraseña |
 |---|---|---|
@@ -98,7 +123,7 @@ Permisos (alcance por sede, `User.siteId`, que se asigna en Administración → 
 ## Estructura
 
 ```
-server/   API Express 5 + Prisma (PostgreSQL en producción, SQLite en local)
+server/   API Express 5 + Prisma (PostgreSQL en local y en producción)
   prisma/schema.prisma   modelo de datos
   prisma/bootstrap.ts    roles, módulos y ajustes iniciales
   src/routes/            auth, portal (colaborador), modules, users, roles, announcements, admin, settings, reports

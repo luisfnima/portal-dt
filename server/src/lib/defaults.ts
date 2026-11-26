@@ -57,7 +57,7 @@ export const DEFAULT_MODULES: {
     icon: "Headset",
     color: "#0A0A0A",
     type: "LINK",
-    url: "http://31.97.165.147/login",
+    url: "https://crm.dreamteam.com.pe/login",
     section: "Ventas",
     newTab: true,
     roles: ["supervisor", "asesor", "backoffice"],

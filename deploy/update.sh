@@ -24,8 +24,9 @@ sudo -u portal -H bash -c "
 
 systemctl restart portal-api portal-worker
 for i in $(seq 1 20); do
-  if curl -fsS http://127.0.0.1:4100/api/health >/dev/null; then echo "Portal actualizado y en línea."; exit 0; fi
+  if curl -fsS http://127.0.0.1:4100/api/health >/dev/null; then break; fi
+  if [ "$i" -eq 20 ]; then echo "El API no respondió. Revisa: journalctl -u portal-api -n 50" >&2; exit 1; fi
   sleep 1
 done
-echo "El API no respondió. Revisa: journalctl -u portal-api -n 50" >&2
-exit 1
+systemctl is-active --quiet portal-worker || { echo "El worker no arrancó. Revisa: journalctl -u portal-worker -n 50" >&2; exit 1; }
+echo "Portal actualizado y en línea."

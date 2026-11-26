@@ -20,7 +20,7 @@ export const env = {
   passwordVaultKey: opt("PASSWORD_VAULT_KEY") ?? jwtSecret,
   /** Centro de Reportes: API de exportación de ventas del CRM */
   crm: {
-    exportUrl: opt("CRM_EXPORT_URL") ?? "http://31.97.165.147/api/export/sales",
+    exportUrl: opt("CRM_EXPORT_URL") ?? "http://127.0.0.1:3001/api/export/sales",
     apiKey: opt("CRM_API_KEY"),
     companyId: Number(process.env.CRM_COMPANY_ID ?? 1),
     /** Solo desarrollo: genera ventas ficticias en lugar de consultar el CRM */

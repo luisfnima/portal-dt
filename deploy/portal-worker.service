@@ -16,9 +16,14 @@ ExecStart=/usr/bin/node --import tsx src/worker.ts
 Environment=NODE_ENV=production
 # Chromium de Playwright instalado para el usuario portal (ver deploy/README.md)
 Environment=PLAYWRIGHT_BROWSERS_PATH=/var/www/portal/.playwright
+# Horas de Lima para los horarios de los reportes (el VPS está en UTC)
+Environment=TZ=America/Lima
 Restart=always
 RestartSec=10
+# El VPS comparte RAM con el CRM y el Campus: Chromium no puede agotarla
+MemoryMax=1500M
 NoNewPrivileges=true
+ProtectSystem=full
 PrivateTmp=true
 
 [Install]

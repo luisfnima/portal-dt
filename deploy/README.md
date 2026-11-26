@@ -37,25 +37,22 @@ free -h; df -h /
 ```bash
 useradd --system --create-home --shell /usr/sbin/nologin portal
 mkdir -p /var/www/portal
-openssl rand -hex 24          # copia el resultado: será la clave de PostgreSQL
-sudo -u postgres psql
+PW=$(openssl rand -hex 24)    # la clave se genera y se guarda en la variable PW
+sudo -u postgres psql -c "CREATE USER portal WITH PASSWORD '$PW';"
+sudo -u postgres psql -c "CREATE DATABASE portal OWNER portal ENCODING 'UTF8';"
 ```
 
-Dentro de `psql`:
-
-```sql
-CREATE USER portal WITH PASSWORD 'LA_CLAVE_GENERADA';
-CREATE DATABASE portal OWNER portal ENCODING 'UTF8';
-\q
-```
+**Haz el paso 3 en la misma sesión de SSH**: la variable `PW` se pierde al cerrar la sesión. Si la pierdes, cambia la clave con `sudo -u postgres psql -c "ALTER USER portal WITH PASSWORD 'nueva';"` y ajusta `DATABASE_URL`.
 
 ## 2. Subir el proyecto con WinSCP
 
 Sube la carpeta `portal-dreamteam` a `/var/www/portal` **sin** estas carpetas y archivos (WinSCP → Preferencias → Transferencia → Editar → Máscara de archivo):
 
 ```
-| node_modules/; dist/; .env; *.db; *.db-journal; schema.dev.prisma
+| node_modules/; dist/; .env; .playwright/; storage/; .git/; *.log
 ```
+
+No subas el Chromium local, los reportes generados en local ni el `storage` del servidor.
 
 Debe quedar así: `/var/www/portal/package.json`, `/var/www/portal/server/`, `/var/www/portal/web/`, `/var/www/portal/deploy/`.
 
@@ -63,10 +60,12 @@ Debe quedar así: `/var/www/portal/package.json`, `/var/www/portal/server/`, `/v
 
 ```bash
 cp /var/www/portal/deploy/env.production.example /var/www/portal/server/.env
+sed -i "s|^DATABASE_URL=.*|DATABASE_URL=\"postgresql://portal:$PW@localhost:5432/portal\"|" /var/www/portal/server/.env
+unset PW
 nano /var/www/portal/server/.env
 ```
 
-- `DATABASE_URL`: la clave del paso 1.
+- `DATABASE_URL`: ya queda escrita por el comando de arriba (usa la clave del paso 1). Solo revísala.
 - `JWT_SECRET` y `PASSWORD_VAULT_KEY`: ejecuta `openssl rand -hex 32` una vez por cada una. **El API no arranca en producción sin `JWT_SECRET`.**
 - `PASSWORD_VAULT_KEY` no se cambia nunca más: si cambia, las contraseñas asignadas dejan de verse con el ojito.
 
@@ -112,13 +111,13 @@ cp /var/www/portal/deploy/nginx-portal.conf /etc/nginx/sites-available/portal.dr
 ln -s /etc/nginx/sites-available/portal.dreamteam.com.pe /etc/nginx/sites-enabled/
 nginx -t            # si da error, NO recargues: borra el enlace y avísame
 systemctl reload nginx
-certbot --nginx -d portal.dreamteam.com.pe
+certbot --nginx -d portal.dreamteam.com.pe -m licencias@dreamteam.com.pe --agree-tos --no-eff-email --redirect
 ```
 
 ## 7. Firewall y respaldos
 
 ```bash
-ufw status        # 4100 y 5432 NO deben aparecer abiertos al público
+ufw status        # 4100 NO debe aparecer abierto al público (5432 queda abierto para pgAdmin)
 crontab -e
 # agrega:
 30 3 * * * bash /var/www/portal/deploy/backup.sh >> /var/log/portal-backup.log 2>&1

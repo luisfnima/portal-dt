@@ -1,5 +1,4 @@
-// Fuente única del esquema (PostgreSQL, producción). En desarrollo local se usa SQLite:
-// `npm run db:dev -w server` genera prisma/schema.dev.prisma desde este archivo.
+// Esquema del portal (PostgreSQL en local y en producción).
 generator client {
   provider = "prisma-client-js"
 }

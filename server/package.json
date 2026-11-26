@@ -5,9 +5,9 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "db:dev": "node scripts/dev-schema.mjs && prisma db push --schema prisma/schema.dev.prisma",
+    "db:dev": "prisma db push",
     "db:setup": "npm run db:dev && tsx prisma/seed.ts",
-    "db:reset": "node scripts/dev-schema.mjs && prisma db push --schema prisma/schema.dev.prisma --force-reset && tsx prisma/seed.ts",
+    "db:reset": "prisma db push --force-reset && tsx prisma/seed.ts",
     "db:deploy": "prisma db push",
     "db:init": "tsx prisma/init-prod.ts",
     "typecheck": "tsc --noEmit",

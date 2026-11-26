@@ -71,6 +71,8 @@ export async function applyModuleLayout() {
   for (const [key, l] of Object.entries(MODULE_LAYOUT)) {
     await prisma.module.updateMany({ where: { key }, data: { section: l.section, order: l.order, description: l.description, badge: l.badge } });
   }
+  // El Dashboard de ventas deja de ser el enlace al Apps Script: pasa a la pantalla interna del portal
+  await prisma.module.updateMany({ where: { key: "dashboard-ventas" }, data: { type: "INTERNAL", internalKey: "ventas", newTab: false } });
   await prisma.setting.upsert({
     where: { key: "modules.layout" },
     create: { key: "modules.layout", value: JSON.stringify(LAYOUT_VERSION) },
@@ -79,12 +81,23 @@ export async function applyModuleLayout() {
   console.log(`Portal reorganizado (${LAYOUT_VERSION}): Ventas · Equipo · Comunidad · Herramientas · Gestión`);
 }
 
+/** WhatsApp (Evolution API) se retiró: los destinatarios que no son correo ya no sirven y se eliminan una vez */
+async function removeWhatsAppRecipients() {
+  const gone = await prisma.recipient.findMany({ where: { kind: { not: "EMAIL" } }, select: { id: true, name: true } });
+  if (!gone.length) return;
+  await prisma.reportRecipient.deleteMany({ where: { recipientId: { in: gone.map((g) => g.id) } } });
+  await prisma.recipient.deleteMany({ where: { id: { in: gone.map((g) => g.id) } } });
+  await prisma.setting.deleteMany({ where: { key: "reports.whatsapp" } });
+  console.log(`WhatsApp retirado: ${gone.length} destinatario(s) eliminados (${gone.map((g) => g.name).join(", ")})`);
+}
+
 /** Todo lo que el API alinea al arrancar */
 export async function startupSync() {
   try {
     await syncRoleMatrix();
     await syncInventory();
     await applyModuleLayout();
+    await removeWhatsAppRecipients();
   } catch (err) {
     console.error("No se pudo sincronizar la matriz de roles / inventario:", err);
   }

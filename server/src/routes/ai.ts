@@ -6,8 +6,8 @@ import { ADMIN_ROLE_KEY } from "../lib/permissions.js";
 import { requireModule } from "../lib/module-access.js";
 import { audit } from "../lib/audit.js";
 import { chat } from "../ai/chat.js";
-import { publicAiConfig } from "../ai/config.js";
-import { updateUsage, usageSummary } from "../ai/usage.js";
+import { listModels, publicAiConfig, updateAiConfig } from "../ai/config.js";
+import { priceFor, updateUsage, usageSummary } from "../ai/usage.js";
 
 /** AI DreamTeam: chat de análisis de datos. Solo el Administrador y con el módulo activo. */
 export const aiRouter = Router();
@@ -20,6 +20,25 @@ aiRouter.use((req, _res, next) => {
 
 aiRouter.get("/estado", async (_req, res) => {
   res.json(await publicAiConfig());
+});
+
+/** Modelos disponibles para la clave, con el precio que usa el panel de consumo */
+aiRouter.get("/modelos", async (_req, res) => {
+  const [models, usage, cfg] = await Promise.all([listModels(), usageSummary(), publicAiConfig()]);
+  res.json({
+    current: cfg.model,
+    models: models.map((m) => {
+      const p = priceFor(m.id, usage.prices);
+      return { ...m, input: p.input, output: p.output, estimated: p.model === "*" };
+    }),
+  });
+});
+
+aiRouter.put("/modelo", async (req, res) => {
+  const { model } = z.object({ model: z.string().trim().regex(/^[a-z0-9.-]+$/, "Modelo inválido") }).parse(req.body);
+  const cfg = await updateAiConfig({ model });
+  await audit(req, "update", "ai.config", { detail: `Modelo ${model}` });
+  res.json(cfg);
 });
 
 const chatInput = z.object({

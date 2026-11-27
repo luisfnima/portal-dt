@@ -5,9 +5,10 @@ import { ArrowUp, Check, Copy, Database, MessageSquarePlus, RotateCcw, Sparkles 
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Badge, Card } from "@/components/ui/misc";
+import { Card } from "@/components/ui/misc";
 import { Markdown } from "./markdown";
 import { USAGE_KEY, UsageStrip, usd } from "./usage";
+import { ModelPicker } from "./model-picker";
 
 type Tool = { name: string; args: Record<string, unknown> };
 type Cost = { input: number; output: number; costUsd: number; ms: number };
@@ -131,7 +132,7 @@ export function AiScreen() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <UsageStrip />
-          {status && <Badge variant="outline">{status.model}</Badge>}
+          {status && <ModelPicker current={status.model} />}
           {messages.length > 0 && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setMessages([])}>
               <MessageSquarePlus /> Nueva conversación

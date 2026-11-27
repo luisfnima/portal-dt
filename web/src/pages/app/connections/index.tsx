@@ -1,14 +1,15 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, Database, ExternalLink, KeyRound, Mail, Save, Send } from "lucide-react";
+import { Activity, CheckCircle2, Database, ExternalLink, KeyRound, Mail, PhoneCall, Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { useAuth } from "@/providers/auth";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
-import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/misc";
-import { cn } from "@/lib/utils";
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton } from "@/components/ui/misc";
+import { PageHeader } from "@/components/page";
+import { cn, timeAgo } from "@/lib/utils";
 
 type Integrations = {
   crmExportUrl: string;
@@ -24,7 +25,7 @@ type Integrations = {
   smtpFromEnv: boolean;
 };
 
-const invalidate = [["reports", "integrations"], ["reports", "overview"]];
+const invalidate = [["conexiones"], ["reports", "overview"]];
 
 function SecretField({ label, isSet, value, onChange, hint }: { label: string; isSet: boolean; value: string; onChange: (v: string) => void; hint?: string }) {
   return (
@@ -58,7 +59,7 @@ function MailCard({ data }: { data: Integrations }) {
             <Mail className="size-4" /> Cuenta de correo
             {ready ? <Badge variant="success" dot>Lista</Badge> : <Badge variant="warning" dot>Pendiente</Badge>}
           </CardTitle>
-          <CardDescription>Los reportes salen desde esta cuenta.</CardDescription>
+          <CardDescription>Desde esta cuenta salen los reportes programados y los avisos del monitor.</CardDescription>
         </div>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -134,7 +135,7 @@ function MailCard({ data }: { data: Integrations }) {
                 ...(google ? {} : { smtpHost: host, smtpPort: Number(port) || 465 }),
                 ...(password ? { googleAppPassword: password } : {}),
               };
-              const ok = await run(() => api.put("/reports/integrations", body), { success: "Cuenta de correo guardada", invalidate });
+              const ok = await run(() => api.put("/conexiones/integraciones", body), { success: "Cuenta de correo guardada", invalidate });
               if (ok) setPassword("");
             }}
           >
@@ -144,7 +145,7 @@ function MailCard({ data }: { data: Integrations }) {
             <Field label="Enviar correo de prueba a">
               <Input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} className="w-64" />
             </Field>
-            <Button variant="outline" disabled={!ready || pending} onClick={() => run(() => api.post("/reports/integrations/test-email", { to: testTo }), { success: `Correo de prueba enviado a ${testTo}` })}>
+            <Button variant="outline" disabled={!ready || pending} onClick={() => run(() => api.post("/conexiones/correo/prueba", { to: testTo }), { success: `Correo de prueba enviado a ${testTo}` })}>
               <Send /> Probar
             </Button>
           </div>
@@ -169,7 +170,7 @@ function CrmCard({ data }: { data: Integrations }) {
             <Database className="size-4" /> API de ventas del CRM
             {data.crmDemo ? <Badge variant="warning" dot>Modo demo</Badge> : data.crmApiKeySet ? <Badge variant="success" dot>Lista</Badge> : <Badge variant="warning" dot>Falta la API key</Badge>}
           </CardTitle>
-          <CardDescription>De aquí salen los datos de todos los reportes.</CardDescription>
+          <CardDescription>De aquí salen los datos del Centro de Reportes y del Dashboard de ventas.</CardDescription>
         </div>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -187,7 +188,7 @@ function CrmCard({ data }: { data: Integrations }) {
           <Button
             loading={pending}
             onClick={async () => {
-              const ok = await run(() => api.put("/reports/integrations", { crmExportUrl: url, crmCompanyId: Number(company), ...(key ? { crmApiKey: key } : {}) }), { success: "Conexión al CRM guardada", invalidate });
+              const ok = await run(() => api.put("/conexiones/integraciones", { crmExportUrl: url, crmCompanyId: Number(company), ...(key ? { crmApiKey: key } : {}) }), { success: "Conexión al CRM guardada", invalidate });
               if (ok) setKey("");
             }}
           >
@@ -201,7 +202,7 @@ function CrmCard({ data }: { data: Integrations }) {
               variant="outline"
               disabled={pending}
               onClick={async () => {
-                const res = await run(() => api.post<{ total: number; ms: number }>("/reports/integrations/test-crm", { campaignId: campaign ? Number(campaign) : null }));
+                const res = await run(() => api.post<{ total: number; ms: number }>("/conexiones/crm/prueba", { campaignId: campaign ? Number(campaign) : null }));
                 if (res) toast.success(`El CRM respondió en ${res.ms} ms con ${res.total} ventas`);
               }}
             >
@@ -214,13 +215,163 @@ function CrmCard({ data }: { data: Integrations }) {
   );
 }
 
-export function ConnectionsTab() {
-  const { data } = useQuery({ queryKey: ["reports", "integrations"], queryFn: () => api.get<Integrations>("/reports/integrations") });
-  if (!data) return null;
+// ── SICA ──
+
+type SicaConfig = { url: string; tokenSet: boolean; from: string };
+
+function SicaCard() {
+  const { data } = useQuery({ queryKey: ["conexiones", "sica"], queryFn: () => api.get<SicaConfig>("/conexiones/sica") });
+  const { run, pending } = useAction();
+  const [url, setUrl] = React.useState<string | null>(null);
+  const [from, setFrom] = React.useState<string | null>(null);
+  const [token, setToken] = React.useState("");
+  if (!data) return <Skeleton className="h-64" />;
   return (
-    <div className="grid gap-4">
-      <MailCard data={data} />
-      <CrmCard data={data} />
-    </div>
+    <Card>
+      <CardHeader>
+        <div className="grid gap-1">
+          <CardTitle className="flex items-center gap-2">
+            <PhoneCall className="size-4" /> API de grabaciones de SICA
+            {data.tokenSet ? <Badge variant="success" dot>Token cargado</Badge> : <Badge variant="warning" dot>Falta el token</Badge>}
+          </CardTitle>
+          <CardDescription>Alimenta el Reporte de consumo y las horas habladas del Dashboard de ventas. El worker descarga las llamadas cada 15 minutos; el número del cliente no se guarda.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <Field label="URL">
+          <Input value={url ?? data.url} onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+        <SecretField label="Token (Bearer)" isSet={data.tokenSet} value={token} onChange={setToken} hint="Token de la API de SICA" />
+        <Field label="Descargar llamadas desde" hint="Primer día del histórico. Los días anteriores no se descargan.">
+          <Input type="date" value={from ?? data.from} onChange={(e) => setFrom(e.target.value)} className="w-48" />
+        </Field>
+        <div>
+          <Button
+            loading={pending}
+            onClick={async () => {
+              const ok = await run(() => api.put("/conexiones/sica", { url: url ?? undefined, from: from ?? undefined, token: token || undefined }), {
+                success: "Conexión guardada. Las llamadas se descargan en segundo plano.",
+                invalidate: [["conexiones"], ["admin-reports"]],
+              });
+              if (ok) setToken("");
+            }}
+          >
+            <Save /> Guardar
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── Monitor ──
+
+type Health = {
+  status: { key: string; label: string; where: string; at: string | null; ageMin: number | null; problem: string | null }[];
+  worker: { at: string | null; online: boolean };
+  recipients: string[];
+  customRecipients: string[];
+};
+
+/** Estado de las sincronizaciones automáticas y a quién se avisa si fallan */
+function HealthCard() {
+  const { data } = useQuery({ queryKey: ["conexiones", "salud"], queryFn: () => api.get<Health>("/conexiones/salud"), refetchInterval: 60_000 });
+  const { run, pending } = useAction();
+  const [emails, setEmails] = React.useState<string | null>(null);
+  if (!data) return <Skeleton className="h-64" />;
+  const value = emails ?? data.customRecipients.join(", ");
+  return (
+    <Card>
+      <CardHeader>
+        <div className="grid gap-1">
+          <CardTitle className="flex items-center gap-2">
+            <Activity className="size-4" /> Monitor y avisos
+          </CardTitle>
+          <CardDescription>El worker actualiza todo solo. Si algo deja de actualizarse más de 30 minutos, avisa por correo (una vez cada 6 h) y otra vez cuando se restablece.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <ul className="grid gap-2 text-13">
+          <li className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+            <span className="font-medium">Worker (procesos automáticos)</span>
+            {data.worker.online ? <Badge variant="success" dot>Activo</Badge> : <Badge variant="danger" dot>Detenido{data.worker.at ? ` · ${timeAgo(data.worker.at)}` : ""}</Badge>}
+          </li>
+          {data.status.map((s) => (
+            <li key={s.key} className="grid gap-0.5 rounded-lg border px-3 py-2">
+              <span className="flex items-center justify-between gap-3">
+                <span className="font-medium">{s.label}</span>
+                {s.problem ? <Badge variant="danger" dot>Revisar</Badge> : <Badge variant="success" dot>Al día</Badge>}
+              </span>
+              <span className={cn("text-xs", s.problem ? "text-destructive" : "text-muted-foreground")}>{s.problem ?? (s.at ? `Actualizado ${timeAgo(s.at)}` : "")}</span>
+            </li>
+          ))}
+        </ul>
+        <Field label="Avisar a" hint={data.customRecipients.length ? "Correos separados por coma." : `Vacío = los Administradores (${data.recipients.join(", ") || "ninguno"}). Correos separados por coma.`}>
+          <Input value={value} onChange={(e) => setEmails(e.target.value)} placeholder="sistemas@dreamteam.com.pe" />
+        </Field>
+        <div>
+          <Button
+            variant="outline"
+            loading={pending}
+            onClick={() =>
+              run(
+                () =>
+                  api.put("/conexiones/salud/correos", {
+                    emails: value
+                      .split(/[,;\s]+/)
+                      .map((x) => x.trim())
+                      .filter(Boolean),
+                  }),
+                { success: "Destinatarios de avisos guardados", invalidate: [["conexiones", "salud"]] },
+              )
+            }
+          >
+            <Save /> Guardar destinatarios
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── Pantalla ──
+
+function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return (
+    <section className="grid gap-3">
+      <div className="grid gap-0.5">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        <p className="text-13 text-muted-foreground">{description}</p>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Módulo Administrador: todas las API keys y conexiones del sistema en un solo lugar */
+export function ConnectionsScreen() {
+  const { data } = useQuery({ queryKey: ["conexiones", "integraciones"], queryFn: () => api.get<Integrations>("/conexiones/integraciones") });
+  return (
+    <>
+      <PageHeader title="Administrador" description="Las API keys y conexiones que el portal necesita para funcionar. Las claves se guardan cifradas y nunca se vuelven a mostrar." />
+      <div className="grid gap-8">
+        <Section title="Ventas y correo" description="Centro de Reportes, Dashboard de ventas y avisos por correo.">
+          {data ? (
+            <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+              <CrmCard data={data} />
+              <MailCard data={data} />
+            </div>
+          ) : (
+            <Skeleton className="h-64" />
+          )}
+        </Section>
+        <Section title="Telefonía y monitor" description="SICA para el Reporte de consumo, y el estado de todas las sincronizaciones automáticas.">
+          <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+            <SicaCard />
+            <HealthCard />
+          </div>
+        </Section>
+      </div>
+    </>
   );
 }

@@ -4,7 +4,7 @@ import { BASE_ROLE_KEYS, ROLE_MATRIX, type Grant } from "./role-matrix.js";
 import { normalizeAccess } from "./module-access.js";
 import { syncInventory } from "./inventory-migrate.js";
 
-const LATER_MODULE_KEYS = ["inventario", "dreamzone", "reportes-admin"];
+const LATER_MODULE_KEYS = ["inventario", "dreamzone", "reportes-admin", "administrador"];
 
 /**
  * Deja la base alineada con la matriz fija de roles. Idempotente: se ejecuta en cada arranque del API.

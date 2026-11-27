@@ -23,7 +23,7 @@ export type Sale = {
 export async function fetchSales(campaignId: number | null): Promise<Sale[]> {
   const { crm } = await getIntegrations();
   if (crm.demo) return demoSales();
-  if (!crm.apiKey) throw new Error("Falta la API key del CRM: cárgala en Centro de Reportes → Conexiones.");
+  if (!crm.apiKey) throw new Error("Falta la API key del CRM: cárgala en Gestión → Administrador.");
   // El CRM entrega como máximo 5000 fichas por consulta: se piden todas las páginas
   // (Telefonía ya supera las 5000 y, sin paginar, se perdían ventas)
   const all: Sale[] = [];

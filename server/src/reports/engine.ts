@@ -216,7 +216,7 @@ export async function executeRun(runId: string) {
         const { simulated } = await sendEmail({ to: emails.map((r) => r.value), subject, ...built.email });
         sent.push(...emails.map((r) => r.name));
         await prisma.recipient.updateMany({ where: { id: { in: emails.map((r) => r.id) } }, data: { lastDeliveryAt: new Date() } });
-        if (simulated) await log(runId, "WARNING", "SEND", "Correo SIMULADO: no salió nada (SMTP_HOST=mock en server/.env). Carga la cuenta de Google en Conexiones para enviar de verdad.");
+        if (simulated) await log(runId, "WARNING", "SEND", "Correo SIMULADO: no salió nada (SMTP_HOST=mock en server/.env). Carga la cuenta de correo en Gestión → Administrador para enviar de verdad.");
         else await log(runId, "SUCCESS", "SEND", "Correo enviado");
       } catch (err) {
         failed += emails.length;

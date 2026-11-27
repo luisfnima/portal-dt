@@ -16,10 +16,7 @@ import { BLANK_DEFINITION, KNOWN_FIELDS, PRESETS } from "../reports/presets.js";
 import { listRunImages, parseTargets, runDir } from "../reports/engine.js";
 import { fetchSales } from "../reports/crm.js";
 import { nextRuns, parseTimes, limaDay } from "../reports/time.js";
-import { publicIntegrations, updateIntegrations } from "../reports/config.js";
-import { sendEmail } from "../reports/mailer.js";
 import { ADMIN_ROLE_KEY } from "../lib/permissions.js";
-import { emailBrand, emailDocument, emailHeader } from "../lib/brand.js";
 
 /** Centro de Reportes. Verlo exige tener habilitado el módulo; cambiar algo, el permiso reports.manage. */
 export const reportsRouter = Router();
@@ -398,44 +395,3 @@ reportsRouter.get("/runs/:id/excel", async (req, res) => {
   if (!run?.attachment || !(await stat(file).catch(() => null))) throw notFound("El Excel ya no está disponible");
   res.download(file, run.attachment);
 });
-
-// ── Conexiones (CRM y cuenta de Google) ──
-
-reportsRouter.get("/integrations", manage, async (_req, res) => {
-  res.json(await publicIntegrations());
-});
-
-reportsRouter.put("/integrations", manage, async (req, res) => {
-  const result = await updateIntegrations(req.body);
-  await audit(req, "reports.integrations_updated", "report", { detail: Object.keys(req.body ?? {}).filter((k) => !/key|password/i.test(k)).join(", ") || "claves" });
-  res.json(result);
-});
-
-reportsRouter.post("/integrations/test-email", manage, async (req, res) => {
-  const { to } = z.object({ to: z.string().trim().email("Correo inválido") }).parse(req.body);
-  const brand = await emailBrand();
-  const who = currentUser(req).name.replace(/[&<>"]/g, "");
-  const { simulated } = await sendEmail({
-    to: [to],
-    subject: "Prueba del Centro de Reportes",
-    html: emailDocument(
-      brand.email,
-      emailHeader(brand.email, { kicker: "Centro de Reportes", title: "Correo de prueba" }) +
-        `<p style="font-size:14px;line-height:1.6;margin:0 0 8px;">¡Listo! El portal ya puede enviar reportes desde esta cuenta, con el logo y los colores de Marca empresa.</p>
-        <p style="font-size:12px;color:#737373;margin:0;">Enviado por ${who}.</p>`,
-      640,
-    ),
-    attachments: brand.attachments,
-  });
-  if (simulated) throw badRequest("El correo está en modo simulado (SMTP_HOST=mock en server/.env): no salió nada. Carga la cuenta de correo aquí.");
-  await audit(req, "reports.test_email", "report", { detail: to });
-  res.json({ ok: true });
-});
-
-reportsRouter.post("/integrations/test-crm", manage, async (req, res) => {
-  const { campaignId } = z.object({ campaignId: z.number().int().positive().nullish() }).parse(req.body);
-  const started = Date.now();
-  const sales = await fetchSales(campaignId ?? null);
-  res.json({ ok: true, total: sales.length, ms: Date.now() - started });
-});
-

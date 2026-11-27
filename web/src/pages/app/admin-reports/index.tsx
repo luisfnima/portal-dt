@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import { Bot, Coins, KeyRound, PhoneCall, Plus, RefreshCw, Router, Save, Timer, Trash2, Wallet } from "lucide-react";
+import { Bot, Coins, PhoneCall, Plus, RefreshCw, Router, Save, Timer, Trash2, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { MODULE_SUBPAGES, SUBPAGE_PARAM } from "@/lib/modules";
@@ -40,7 +40,6 @@ type Consumption = {
   campaigns: Campaign[];
   trunks: Trunk[];
 };
-type SicaConfig = { url: string; tokenSet: boolean; from: string };
 
 /** Cómo se cobra. Decisión del negocio: siempre por segundo exacto, nunca redondeado al minuto */
 type Mode = "sec" | "min";
@@ -109,9 +108,6 @@ function ConsumptionReport() {
           <TabsTrigger value="tarifas">
             <Coins /> Tarifas
           </TabsTrigger>
-          <TabsTrigger value="conexion">
-            <KeyRound /> Conexión SICA
-          </TabsTrigger>
         </TabsList>
         <TabsContent value="consumo" className="grid gap-6">
           <div className="flex flex-wrap items-end gap-3">
@@ -146,9 +142,6 @@ function ConsumptionReport() {
         </TabsContent>
         <TabsContent value="tarifas">
           <RatesTab month={month} />
-        </TabsContent>
-        <TabsContent value="conexion">
-          <ConnectionTab />
         </TabsContent>
       </Tabs>
     </div>
@@ -559,143 +552,6 @@ function RatesTab({ month }: { month: string }) {
           </Button>
           <Button onClick={save} loading={pending}>
             <Save /> Guardar tarifas
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ── Conexión ──
-
-function ConnectionTab() {
-  return (
-    <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
-      <SicaConnectionCard />
-      <HealthCard />
-    </div>
-  );
-}
-
-type Health = {
-  status: { key: string; label: string; where: string; at: string | null; ageMin: number | null; problem: string | null }[];
-  worker: { at: string | null; online: boolean };
-  recipients: string[];
-  customRecipients: string[];
-};
-
-/** Estado de las sincronizaciones automáticas y a quién se avisa si fallan */
-function HealthCard() {
-  const { data } = useQuery({ queryKey: ["admin-reports", "salud"], queryFn: () => api.get<Health>("/admin-reports/salud"), refetchInterval: 60_000 });
-  const { run, pending } = useAction();
-  const [emails, setEmails] = React.useState<string | null>(null);
-  if (!data) return <Skeleton className="h-64" />;
-  const value = emails ?? data.customRecipients.join(", ");
-  return (
-    <Card>
-      <CardHeader>
-        <div className="grid gap-1">
-          <CardTitle>Monitor y avisos</CardTitle>
-          <CardDescription>El worker actualiza todo solo. Si algo deja de actualizarse más de 30 minutos, avisa por correo (una vez cada 6 h) y otra vez cuando se restablece.</CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <ul className="grid gap-2 text-13">
-          <li className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-            <span className="font-medium">Worker (procesos automáticos)</span>
-            {data.worker.online ? <Badge variant="success" dot>Activo</Badge> : <Badge variant="danger" dot>Detenido{data.worker.at ? ` · ${timeAgo(data.worker.at)}` : ""}</Badge>}
-          </li>
-          {data.status.map((s) => (
-            <li key={s.key} className="grid gap-0.5 rounded-lg border px-3 py-2">
-              <span className="flex items-center justify-between gap-3">
-                <span className="font-medium">{s.label}</span>
-                {s.problem ? <Badge variant="danger" dot>Revisar</Badge> : <Badge variant="success" dot>Al día</Badge>}
-              </span>
-              <span className={cn("text-xs", s.problem ? "text-destructive" : "text-muted-foreground")}>
-                {s.problem ?? (s.at ? `Actualizado ${timeAgo(s.at)}` : "")}
-              </span>
-            </li>
-          ))}
-        </ul>
-        <Field label="Avisar a" hint={data.customRecipients.length ? "Correos separados por coma." : `Vacío = los Administradores (${data.recipients.join(", ") || "ninguno"}). Correos separados por coma.`}>
-          <Input value={value} onChange={(e) => setEmails(e.target.value)} placeholder="sistemas@dreamteam.com.pe" />
-        </Field>
-        <div>
-          <Button
-            variant="outline"
-            loading={pending}
-            onClick={() =>
-              run(
-                () =>
-                  api.put("/admin-reports/salud/correos", {
-                    emails: value
-                      .split(/[,;\s]+/)
-                      .map((x) => x.trim())
-                      .filter(Boolean),
-                  }),
-                { success: "Destinatarios de avisos guardados", invalidate: [["admin-reports", "salud"]] },
-              )
-            }
-          >
-            <Save /> Guardar destinatarios
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SicaConnectionCard() {
-  const { data } = useQuery({ queryKey: ["admin-reports", "conexion"], queryFn: () => api.get<SicaConfig>("/admin-reports/conexion") });
-  const { run, pending } = useAction();
-  const [url, setUrl] = React.useState<string | null>(null);
-  const [from, setFrom] = React.useState<string | null>(null);
-  const [token, setToken] = React.useState("");
-  if (!data) return <Skeleton className="h-64" />;
-  return (
-    <Card>
-      <CardHeader>
-        <div className="grid gap-1">
-          <CardTitle className="flex items-center gap-2">
-            API de grabaciones de SICA
-            {data.tokenSet ? (
-              <Badge variant="success" dot>
-                Token cargado
-              </Badge>
-            ) : (
-              <Badge variant="warning" dot>
-                Falta el token
-              </Badge>
-            )}
-          </CardTitle>
-          <CardDescription>El worker descarga las llamadas de todas las campañas cada 15 minutos. El número del cliente no se guarda.</CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <Field label="URL">
-          <Input value={url ?? data.url} onChange={(e) => setUrl(e.target.value)} />
-        </Field>
-        <Field label="Token (Bearer)" hint={data.tokenSet ? "Guardado y cifrado. Escribe solo si quieres reemplazarlo." : "Token de la API de SICA"}>
-          <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={data.tokenSet ? "•••••••••••••" : ""} autoComplete="new-password" />
-        </Field>
-        <Field label="Descargar llamadas desde" hint="Primer día del histórico. Los días anteriores no se descargan.">
-          <Input type="date" value={from ?? data.from} onChange={(e) => setFrom(e.target.value)} className="w-48" />
-        </Field>
-        <div>
-          <Button
-            loading={pending}
-            onClick={() =>
-              run(
-                async () => {
-                  const res = await api.put("/admin-reports/conexion", { url: url ?? undefined, from: from ?? undefined, token: token || undefined });
-                  setToken("");
-                  return res;
-                },
-                { success: "Conexión guardada. Las llamadas se descargan en segundo plano y los meses van apareciendo en el selector.", invalidate: [["admin-reports"]] },
-              )
-            }
-          >
-            <Save /> Guardar
           </Button>
         </div>
       </CardContent>

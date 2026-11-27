@@ -9,10 +9,11 @@ Notas para subir esta rama al VPS. El despliegue es el de siempre (`deploy/updat
 | **Dashboard de ventas** dentro del portal (antes era un enlace al Apps Script). El worker copia las fichas del CRM a la tabla `CrmSale` cada 5 min. Vistas: Hoy, Mes, Calidad de venta, Personas, Eficiencia, Objetivos y Fichas con el audio del contrato | Ventas → Dashboard de ventas |
 | **Reporte de consumo** (costo telefónico de SICA por campaña y operador). El worker descarga la API de grabaciones de SICA cada 15 min y guarda **solo el resumen diario** (no cada llamada): ~60 filas por día en lugar de ~30 000 | Gestión → Reportes administrativos → Reporte de consumo (solo Administrador) |
 | Plantilla **Consumo telefónico (SICA)** en el Centro de Reportes (solo correo, solo Administrador) | Centro de Reportes → Nuevo reporte |
-| **Cuenta de correo por SMTP del dominio** (además de Gmail) | Centro de Reportes → Conexiones |
+| **Cuenta de correo por SMTP del dominio** (además de Gmail) | Gestión → Administrador |
 | **Se elimina WhatsApp / Evolution API** por completo | — |
 | **Marca empresa**: logo, paleta y fuente para todos los correos | Administración → Configuración → Marca empresa |
-| **Monitor**: correo de alerta si SICA o el CRM pasan más de 30 min sin actualizarse | Reporte de consumo → Conexión SICA → Monitor y avisos |
+| **Monitor**: correo de alerta si SICA o el CRM pasan más de 30 min sin actualizarse | Gestión → Administrador → Monitor y avisos |
+| **Módulo Administrador**: todas las API keys y conexiones en una sola pantalla (antes repartidas entre Centro de Reportes → Conexiones y Reporte de consumo → Conexión SICA) | Gestión → Administrador |
 | **Corrección**: los reportes del CRM paginan la API (Telefonía supera las 5000 fichas y se perdían ventas) | Centro de Reportes |
 | **Portal reorganizado** por secciones: Ventas, Equipo, Comunidad, Herramientas y Gestión. Administración renombrada (Uso del portal, Roles y accesos, Publicar comunicados) | Menú lateral |
 
@@ -21,6 +22,7 @@ Notas para subir esta rama al VPS. El despliegue es el de siempre (`deploy/updat
 - **Tablas nuevas** (`prisma db push` del `update.sh`): `CrmSale`, `SalesTarget`, `SalesAverage`, `SalesDailyTarget`, `SalesExcludedAgent`, `SicaUsage`, `SicaAgentDay`, `SicaDay`. No borran ni modifican datos existentes; el único cambio en una tabla existente es el valor por defecto de `Recipient.kind` (`EMAIL`).
 - **Reorganización de módulos** (`applyModuleLayout`): cambia sección, orden, descripción y etiqueta de los 11 módulos, y convierte **Dashboard de ventas** en pantalla interna. Se marca en el ajuste `modules.layout` y no se repite: si después alguien reordena a mano, no se pisa.
 - Se crea el módulo **Reportes administrativos** (visible solo para el Administrador).
+- Se crea el módulo **Administrador** (sección Gestión): reúne las API keys y conexiones (CRM, correo, SICA) y el monitor. Por defecto solo lo ve el Administrador; se puede habilitar a otros roles desde Administración → Módulos.
 - **Limpieza de WhatsApp**: se eliminan los destinatarios que no son correo (y sus vínculos a reportes). El log del API dice cuáles.
 
 ## Antes de desplegar
@@ -54,10 +56,10 @@ journalctl -u portal-worker -n 30   # al cargar el CRM: "Ventas CRM: … fichas 
 
 En este orden:
 
-1. **Centro de Reportes → Conexiones**
+1. **Gestión → Administrador** (todas las API keys en un solo lugar)
    - *Cuenta de correo*: tipo **Correo del dominio (SMTP)**, `sistemas@dreamteam.com.pe`, servidor `witcher.mxrouting.net`, puerto `465`, contraseña del buzón. Pulsar **Probar**.
    - *API de ventas del CRM*: URL `http://31.97.165.147/api/export/sales`, empresa `1`, API key. Pulsar **Probar** (debe responder con miles de ventas).
-2. **Reportes administrativos → Reporte de consumo → Conexión SICA**
+2. **Gestión → Administrador → API de SICA** (y luego **Reportes administrativos → Reporte de consumo → Tarifas**)
    - Token de SICA y **Descargar llamadas desde** (p. ej. `2026-10-01`). El histórico baja por tandas en segundo plano (≈8 días cada 30 s).
    - **Tarifas**: revisar las de cada operador (soles por minuto). `dreamTeamAgent3` es de Perú (`0.02584`).
    - **Monitor y avisos**: poner a quién avisar (p. ej. `sistemas@dreamteam.com.pe`).
@@ -74,15 +76,15 @@ En este orden:
 
 ## Seguridad
 
-- La **API key del CRM** y la **contraseña de `sistemas@dreamteam.com.pe`** se compartieron por chat durante el desarrollo: conviene **cambiarlas** y cargarlas de nuevo en Conexiones. Ninguna clave está en el código ni en el repositorio.
+- La **API key del CRM** y la **contraseña de `sistemas@dreamteam.com.pe`** se compartieron por chat durante el desarrollo: conviene **cambiarlas** y cargarlas de nuevo en Gestión → Administrador. Ninguna clave está en el código ni en el repositorio.
 - El backup de la base que se usó en desarrollo **no** se sube (`*.backup` está en `.gitignore`).
 
 ## Si algo falla
 
 | Síntoma | Qué revisar |
 |---|---|
-| Dashboard de ventas o Reporte de consumo "congelados" | `systemctl status portal-worker` · Monitor y avisos en Conexión SICA |
-| "SICA rechazó el token" | Cargar el token nuevo en Conexión SICA |
+| Dashboard de ventas o Reporte de consumo "congelados" | `systemctl status portal-worker` · Gestión → Administrador → Monitor y avisos |
+| "SICA rechazó el token" | Cargar el token nuevo en Gestión → Administrador |
 | Vista previa de un reporte falla con "No se pudo abrir Chromium" | `PLAYWRIGHT_BROWSERS_PATH=/var/www/portal/.playwright npx playwright install --with-deps chromium` |
-| Correo de prueba: "rechazó el usuario o la contraseña" | Contraseña del buzón en Conexiones |
+| Correo de prueba: "rechazó el usuario o la contraseña" | Contraseña del buzón en Gestión → Administrador |
 | `prisma db push` se detiene avisando pérdida de datos | No forzar: avisar antes (no debería pasar con esta rama) |

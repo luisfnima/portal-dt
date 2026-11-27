@@ -131,7 +131,7 @@ Prueba el respaldo una vez a mano: `bash /var/www/portal/deploy/backup.sh`.
 2. Ingresa con el administrador.
 3. **Administración → Módulos**: revisa las URLs de cada módulo (el CRM está con la IP del VPS; cámbiala si tiene dominio).
 4. **Administración → Usuarios**: crea un asesor de prueba e ingresa con él en otra ventana.
-5. **Centro de Reportes → Conexiones**: carga la cuenta de correo (correo del dominio por SMTP o Gmail con contraseña de aplicación) y la API key del CRM. Usa “Probar” en cada una. Luego **Reportes administrativos → Reporte de consumo → Conexión SICA**: carga el token de SICA, revisa las tarifas y define a quién avisar si algo deja de actualizarse.
+5. **Gestión → Administrador**: carga la cuenta de correo (correo del dominio por SMTP o Gmail con contraseña de aplicación) y la API key del CRM. Usa “Probar” en cada una. En la misma pantalla carga el token de SICA y define a quién avisar si algo deja de actualizarse. Luego revisa las tarifas en **Reportes administrativos → Reporte de consumo → Tarifas**.
 6. **Centro de Reportes → Reportes**: los 6 reportes del Apps Script ya están creados y pausados. Asígnales destinatarios, revisa la vista previa y actívalos. En el Resumen, “Worker de reportes” debe estar en verde.
 7. **Configuración → Red**: si vas a limitar el acceso a la oficina, agrega primero la IP pública de la oficina y luego activa la restricción.
 

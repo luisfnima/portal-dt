@@ -5,7 +5,7 @@ import { badRequest } from "../lib/http.js";
 import { decryptPassword, encryptPassword } from "../lib/vault.js";
 
 /**
- * Conexiones del Centro de Reportes, editables desde el portal. Las claves se guardan cifradas (AES-256-GCM)
+ * Conexiones del CRM y del correo, editables desde el portal (Gestión → Administrador). Las claves se guardan cifradas (AES-256-GCM)
  * y nunca se devuelven al navegador. Si un valor no está configurado en el portal, se usa el de server/.env.
  */
 

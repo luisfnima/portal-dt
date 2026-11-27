@@ -198,6 +198,19 @@ const RAW_MODULES: DefaultModule[] = [
     // Solo el Administrador (ve todos los módulos sin estar asignado)
     roles: [],
   },
+  {
+    key: "administrador",
+    name: "Administrador",
+    description: "API keys y conexiones del sistema en un solo lugar: CRM, cuenta de correo y SICA",
+    icon: "KeyRound",
+    color: "#0A0A0A",
+    type: "INTERNAL",
+    internalKey: "conexiones",
+    section: "Gestión",
+    newTab: false,
+    // Por defecto solo el Administrador; se puede habilitar a otros roles desde Administración → Módulos
+    roles: [],
+  },
 ];
 
 /**
@@ -221,6 +234,7 @@ export const MODULE_LAYOUT: Record<string, { section: (typeof MODULE_SECTIONS)[n
   correo: { section: "Herramientas", order: 90, description: "Buzón institucional para las comunicaciones oficiales", badge: null },
   inventario: { section: "Herramientas", order: 100, description: "Plano de sala por puestos, equipos, insumos del almacén, entregas e incidencias", badge: null },
   "reportes-admin": { section: "Gestión", order: 110, description: "Costos de la operación: consumo telefónico de SICA por campaña y operador", badge: null },
+  administrador: { section: "Gestión", order: 120, description: "API keys y conexiones del sistema en un solo lugar: CRM, cuenta de correo y SICA", badge: "Nuevo" },
 };
 
 /** Módulos por defecto, ya ordenados según MODULE_LAYOUT */

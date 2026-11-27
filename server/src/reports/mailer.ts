@@ -8,7 +8,7 @@ let transport: { key: string; t: Transporter } | null = null;
 
 export async function sendEmail(mail: { to: string[]; subject: string; html: string; attachments?: { filename: string; content: Buffer; cid?: string }[] }) {
   const { smtp } = await getIntegrations();
-  if (!emailReady(smtp)) throw new Error("El correo no está configurado: carga la cuenta de Google en Centro de Reportes → Conexiones.");
+  if (!emailReady(smtp)) throw new Error("El correo no está configurado: carga la cuenta de correo en Gestión → Administrador.");
   if (isMock(smtp)) {
     await new Promise((r) => setTimeout(r, 300));
     return { simulated: true };

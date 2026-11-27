@@ -14,6 +14,7 @@ import { announcementsRouter } from "./routes/announcements.js";
 import { adminRouter } from "./routes/admin.js";
 import { reportsRouter } from "./routes/reports.js";
 import { adminReportsRouter } from "./routes/admin-reports.js";
+import { connectionsRouter } from "./routes/connections.js";
 import { salesRouter } from "./routes/sales.js";
 import { MODULE_IMAGES_DIR } from "./routes/modules.js";
 import { inventoryRouter } from "./routes/inventory.js";
@@ -46,6 +47,7 @@ app.use("/api/announcements", requireAuth, requirePermission("announcements.mana
 app.use("/api/admin", requireAuth, adminRouter);
 app.use("/api/reports", requireAuth, reportsRouter);
 app.use("/api/admin-reports", requireAuth, adminReportsRouter);
+app.use("/api/conexiones", requireAuth, connectionsRouter);
 app.use("/api/ventas", requireAuth, salesRouter);
 app.use("/api/inventory", requireAuth, inventoryRouter);
 app.use("/api/zone", requireAuth, zoneRouter);

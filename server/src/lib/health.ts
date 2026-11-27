@@ -18,8 +18,8 @@ type SyncState = { at?: string; ok?: boolean; error?: string | null };
 type AlertState = Record<string, { since: number; alertedAt?: number }>;
 
 const CHECKS = [
-  { key: "sica", label: "Reporte de consumo (SICA)", setting: "sica.state", maxAgeMin: 45, where: "Reportes administrativos → Reporte de consumo → Conexión SICA" },
-  { key: "sales", label: "Dashboard de ventas (CRM)", setting: "sales.sync", maxAgeMin: 30, where: "Centro de Reportes → Conexiones → API de ventas del CRM" },
+  { key: "sica", label: "Reporte de consumo (SICA)", setting: "sica.state", maxAgeMin: 45, where: "Gestión → Administrador → API de SICA" },
+  { key: "sales", label: "Dashboard de ventas (CRM)", setting: "sales.sync", maxAgeMin: 30, where: "Gestión → Administrador → API de ventas del CRM" },
 ] as const;
 
 async function read<T>(key: string, fallback: T): Promise<T> {

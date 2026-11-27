@@ -34,6 +34,8 @@ Notas para subir esta rama al VPS. El despliegue es el de siempre (`deploy/updat
 
 ## Desplegar
 
+> Alternativa para la base: `deploy/cambios.sql` tiene las mismas tablas nuevas en SQL para ejecutarlo desde pgAdmin (se puede correr más de una vez, va en una transacción y asigna las tablas al mismo dueño que las existentes). Si se usa, `update.sh` igual funciona: `prisma db push` verá que no falta nada.
+
 ```bash
 cd /var/www/portal && git fetch && git checkout feature/dashboard-ventas-y-reporte-consumo && git pull
 bash /var/www/portal/deploy/update.sh

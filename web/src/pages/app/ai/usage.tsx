@@ -47,7 +47,7 @@ export function UsageStrip() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="grid w-full max-w-xs gap-1 rounded-lg border bg-card px-3 py-1.5 text-left shadow-xs hover:bg-muted/50"
+        className="grid w-80 max-w-full gap-1 rounded-lg border bg-card px-3 py-1.5 text-left shadow-xs hover:bg-muted/50"
         title="Ver el consumo de Gemini"
       >
         <span className="flex items-center justify-between gap-3 text-xs">

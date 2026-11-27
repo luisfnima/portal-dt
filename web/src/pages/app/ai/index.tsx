@@ -119,18 +119,18 @@ export function AiScreen() {
   };
 
   return (
-    <div className="mx-auto grid h-[calc(100dvh-8.5rem)] max-w-5xl grid-rows-[auto_minmax(0,1fr)_auto] gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="grid gap-1">
+    <div className="grid h-[calc(100dvh-7rem)] min-h-[520px] w-full grid-rows-[auto_minmax(0,1fr)_auto] gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 xl:flex-nowrap">
+        <div className="grid min-w-0 gap-0.5">
           <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
             <span className="grid size-8 place-items-center rounded-lg bg-brand text-brand-foreground">
               <Sparkles className="size-4" />
             </span>
             AI DreamTeam
           </h1>
-          <p className="text-13 text-muted-foreground">Pregúntale a tus datos: cruza las ventas del CRM, las llamadas de SICA, el dashboard, el consumo telefónico y el seguimiento BO.</p>
+          <p className="truncate text-13 text-muted-foreground">Pregúntale a tus datos: cruza las ventas del CRM, las llamadas de SICA, el dashboard, el consumo telefónico y el seguimiento BO.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 xl:flex-nowrap">
           <UsageStrip />
           {status && <ModelPicker current={status.model} />}
           {messages.length > 0 && (

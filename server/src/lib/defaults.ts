@@ -202,6 +202,19 @@ const RAW_MODULES: DefaultModule[] = [
     roles: [],
   },
   {
+    key: "ai-dreamteam",
+    name: "AI DreamTeam",
+    description: "Pregúntale a tus datos: ventas del CRM, llamadas de SICA, dashboard, consumo y seguimiento BO",
+    icon: "Sparkles",
+    color: "#DC2626",
+    type: "INTERNAL",
+    internalKey: "ai",
+    section: "Gestión",
+    newTab: false,
+    // Solo el Administrador
+    roles: [],
+  },
+  {
     key: "administrador",
     name: "Administrador",
     description: "API keys y conexiones del sistema en un solo lugar: CRM, cuenta de correo y SICA",
@@ -237,6 +250,7 @@ export const MODULE_LAYOUT: Record<string, { section: (typeof MODULE_SECTIONS)[n
   correo: { section: "Herramientas", order: 90, description: "Buzón institucional para las comunicaciones oficiales", badge: null },
   inventario: { section: "Herramientas", order: 100, description: "Plano de sala por puestos, equipos, insumos del almacén, entregas e incidencias", badge: null },
   "reportes-admin": { section: "Gestión", order: 110, description: "Costos de la operación: consumo telefónico de SICA por campaña y operador", badge: null },
+  "ai-dreamteam": { section: "Gestión", order: 115, description: "Pregúntale a tus datos: ventas del CRM, llamadas de SICA, dashboard, consumo y seguimiento BO", badge: "Nuevo" },
   administrador: { section: "Gestión", order: 120, description: "API keys y conexiones del sistema en un solo lugar: CRM, cuenta de correo y SICA", badge: "Nuevo" },
 };
 

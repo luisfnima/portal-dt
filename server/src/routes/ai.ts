@@ -1,0 +1,37 @@
+import { Router } from "express";
+import { z } from "zod";
+import { currentUser } from "../lib/auth.js";
+import { forbidden } from "../lib/http.js";
+import { ADMIN_ROLE_KEY } from "../lib/permissions.js";
+import { requireModule } from "../lib/module-access.js";
+import { audit } from "../lib/audit.js";
+import { chat } from "../ai/chat.js";
+import { publicAiConfig } from "../ai/config.js";
+
+/** AI DreamTeam: chat de análisis de datos. Solo el Administrador y con el módulo activo. */
+export const aiRouter = Router();
+
+aiRouter.use(requireModule("ai"));
+aiRouter.use((req, _res, next) => {
+  if (currentUser(req).roleKey !== ADMIN_ROLE_KEY) throw forbidden("AI DreamTeam es solo del Administrador");
+  next();
+});
+
+aiRouter.get("/estado", async (_req, res) => {
+  res.json(await publicAiConfig());
+});
+
+const chatInput = z.object({
+  messages: z
+    .array(z.object({ role: z.enum(["user", "model"]), text: z.string().trim().min(1).max(20_000) }))
+    .min(1)
+    .max(40)
+    .refine((m) => m.at(-1)?.role === "user", "El último mensaje debe ser una pregunta"),
+});
+
+aiRouter.post("/chat", async (req, res) => {
+  const { messages } = chatInput.parse(req.body);
+  const result = await chat(messages);
+  await audit(req, "ai.chat", "ai", { detail: messages.at(-1)!.text.slice(0, 200) });
+  res.json(result);
+});

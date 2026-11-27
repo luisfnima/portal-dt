@@ -11,6 +11,7 @@ import { publicIntegrations, updateIntegrations } from "../reports/config.js";
 import { fetchSales } from "../reports/crm.js";
 import { sendEmail } from "../reports/mailer.js";
 import { publicSicaConfig, requestSync, updateSicaConfig } from "../admin-reports/sica.js";
+import { listModels, publicAiConfig, updateAiConfig } from "../ai/config.js";
 
 /**
  * Módulo Administrador: todas las API keys y conexiones del sistema en un solo lugar
@@ -74,6 +75,27 @@ connectionsRouter.put("/sica", async (req, res) => {
   await requestSync();
   await audit(req, "update", "sica.config", { detail: "Conexión con SICA" });
   res.json(cfg);
+});
+
+// ── AI DreamTeam (Gemini) ──
+
+connectionsRouter.get("/ia", async (_req, res) => {
+  res.json(await publicAiConfig());
+});
+
+connectionsRouter.put("/ia", async (req, res) => {
+  const cfg = await updateAiConfig(req.body);
+  await audit(req, "update", "ai.config", { detail: `Gemini · ${cfg.model}` });
+  res.json(cfg);
+});
+
+/** Prueba la clave y devuelve los modelos disponibles */
+connectionsRouter.post("/ia/prueba", async (_req, res) => {
+  try {
+    res.json({ ok: true, models: await listModels() });
+  } catch (err) {
+    throw badRequest((err as Error).message);
+  }
 });
 
 // ── Monitor de sincronizaciones y avisos por correo ──

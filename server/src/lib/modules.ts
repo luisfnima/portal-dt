@@ -13,6 +13,7 @@ export const INTERNAL_SCREENS = [
   { key: "inventario", label: "Inventario", description: "Plano de sala, equipos, insumos del almacén, entregas e incidencias" },
   { key: "ventas", label: "Dashboard de ventas", description: "Ventas del CRM: hoy, mes, calidad de venta, personas, eficiencia y objetivos" },
   { key: "reportes-admin", label: "Reportes administrativos", description: "Reporte de consumo: consumo telefónico de SICA por campaña (solo Administrador)" },
+  { key: "ai", label: "AI DreamTeam", description: "Chat de análisis de datos con Gemini: CRM, SICA, dashboard, consumo y seguimiento BO (solo Administrador)" },
   { key: "conexiones", label: "Administrador (API keys)", description: "API keys y conexiones del sistema: CRM, cuenta de correo, SICA y monitor de sincronizaciones" },
   { key: "zona", label: "DreamZone", description: "Muro de la comunidad: publicaciones, votaciones, encuestas, dinámicas y fotos con comentarios" },
 ] as const;

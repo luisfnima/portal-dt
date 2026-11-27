@@ -4,7 +4,7 @@ import { BASE_ROLE_KEYS, ROLE_MATRIX, type Grant } from "./role-matrix.js";
 import { normalizeAccess } from "./module-access.js";
 import { syncInventory } from "./inventory-migrate.js";
 
-const LATER_MODULE_KEYS = ["inventario", "dreamzone", "reportes-admin", "administrador"];
+const LATER_MODULE_KEYS = ["inventario", "dreamzone", "reportes-admin", "administrador", "ai-dreamteam"];
 
 /**
  * Deja la base alineada con la matriz fija de roles. Idempotente: se ejecuta en cada arranque del API.
@@ -35,7 +35,8 @@ export async function syncRoleMatrix() {
   for (const m of DEFAULT_MODULES.filter((x) => LATER_MODULE_KEYS.includes(x.key))) {
     if (await prisma.module.findUnique({ where: { key: m.key }, select: { id: true } })) continue;
     const { roles: _roleKeys, ...data } = m;
-    await prisma.module.create({ data: { ...data, order } });
+    // Si el módulo tiene lugar en el orden del portal (MODULE_LAYOUT), entra ahí; si no, al final
+    await prisma.module.create({ data: { ...data, order: MODULE_LAYOUT[m.key]?.order ?? order } });
     order += 10;
   }
 

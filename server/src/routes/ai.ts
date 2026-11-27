@@ -7,6 +7,7 @@ import { requireModule } from "../lib/module-access.js";
 import { audit } from "../lib/audit.js";
 import { chat } from "../ai/chat.js";
 import { publicAiConfig } from "../ai/config.js";
+import { updateUsage, usageSummary } from "../ai/usage.js";
 
 /** AI DreamTeam: chat de análisis de datos. Solo el Administrador y con el módulo activo. */
 export const aiRouter = Router();
@@ -34,4 +35,16 @@ aiRouter.post("/chat", async (req, res) => {
   const result = await chat(messages);
   await audit(req, "ai.chat", "ai", { detail: messages.at(-1)!.text.slice(0, 200) });
   res.json(result);
+});
+
+// ── Consumo de Gemini (estimado con los tokens de cada respuesta) ──
+
+aiRouter.get("/consumo", async (_req, res) => {
+  res.json(await usageSummary());
+});
+
+aiRouter.put("/consumo", async (req, res) => {
+  const summary = await updateUsage(req.body);
+  await audit(req, "update", "ai.usage", { detail: `Saldo US$ ${summary.budgetUsd}${req.body?.reset ? " · contador reiniciado" : ""}` });
+  res.json(summary);
 });

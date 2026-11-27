@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { ArrowUp, Check, Copy, Database, MessageSquarePlus, RotateCcw, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
@@ -7,10 +7,12 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge, Card } from "@/components/ui/misc";
 import { Markdown } from "./markdown";
+import { USAGE_KEY, UsageStrip, usd } from "./usage";
 
 type Tool = { name: string; args: Record<string, unknown> };
-type Msg = { role: "user" | "model"; text: string; tools?: Tool[]; error?: boolean; at: string };
-type Reply = { text: string; tools: Tool[]; model: string; tokens: number };
+type Cost = { input: number; output: number; costUsd: number; ms: number };
+type Msg = { role: "user" | "model"; text: string; tools?: Tool[]; error?: boolean; at: string; usage?: Cost; model?: string };
+type Reply = { text: string; tools: Tool[]; model: string; usage: Cost };
 
 const STORAGE = "ai-dreamteam.chat";
 
@@ -75,6 +77,7 @@ export function AiScreen() {
   const [messages, setMessages] = React.useState<Msg[]>(load);
   const [input, setInput] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const qc = useQueryClient();
   const endRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
 
@@ -97,10 +100,12 @@ export function AiScreen() {
       // Al modelo solo van las preguntas y respuestas válidas (no los errores)
       const history = next.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text }));
       const r = await api.post<Reply>("/ai/chat", { messages: history.slice(-20) });
-      setMessages([...next, { role: "model", text: r.text, tools: r.tools, at: new Date().toISOString() }]);
+      setMessages([...next, { role: "model", text: r.text, tools: r.tools, usage: r.usage, model: r.model, at: new Date().toISOString() }]);
     } catch (err) {
       setMessages([...next, { role: "model", text: (err as Error).message, error: true, at: new Date().toISOString() }]);
     } finally {
+      // El consumo se registra también si la pregunta falló a mitad de camino
+      void qc.invalidateQueries({ queryKey: USAGE_KEY });
       setBusy(false);
       inputRef.current?.focus();
     }
@@ -124,7 +129,8 @@ export function AiScreen() {
           </h1>
           <p className="text-13 text-muted-foreground">Pregúntale a tus datos: cruza las ventas del CRM, las llamadas de SICA, el dashboard, el consumo telefónico y el seguimiento BO.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <UsageStrip />
           {status && <Badge variant="outline">{status.model}</Badge>}
           {messages.length > 0 && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setMessages([])}>
@@ -247,7 +253,12 @@ function Bubble({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
           </div>
         )}
         {m.error ? <p className="text-sm text-destructive">{m.text}</p> : <Markdown text={m.text} />}
-        <div className="flex gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          {m.usage && (
+            <span className="mr-1 text-[11px] text-muted-foreground tabular-nums" title={m.model}>
+              {(m.usage.input + m.usage.output).toLocaleString("es-PE")} tokens · {usd(m.usage.costUsd)} · {Math.round(m.usage.ms / 1000)} s
+            </span>
+          )}
           {!m.error && (
             <Button
               variant="ghost"

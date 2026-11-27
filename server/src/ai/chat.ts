@@ -5,6 +5,7 @@
 import { limaToday } from "../reports/time.js";
 import { GEMINI_URL, getAiConfig } from "./config.js";
 import { campaignList, runTool, toolDeclarations } from "./tools.js";
+import { costOf, recordUsage } from "./usage.js";
 
 export type ChatMessage = { role: "user" | "model"; text: string };
 type Part = { text?: string; thought?: boolean; functionCall?: { id?: string; name: string; args?: Record<string, unknown> }; functionResponse?: unknown; [k: string]: unknown };
@@ -60,19 +61,49 @@ async function callGemini(apiKey: string, model: string, contents: Content[]) {
     if (res.status === 403) throw new Error("La API key de Gemini no tiene permiso para este modelo.");
     throw new Error(`Gemini respondió HTTP ${res.status}: ${msg}`);
   }
-  return JSON.parse(text) as { candidates?: { content?: Content; finishReason?: string }[]; usageMetadata?: { totalTokenCount?: number } };
+  return JSON.parse(text) as {
+    candidates?: { content?: Content; finishReason?: string }[];
+    modelVersion?: string;
+    usageMetadata?: { promptTokenCount?: number; toolUsePromptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+  };
 }
 
-export async function chat(history: ChatMessage[]) {
+export type ChatResult = { text: string; tools: { name: string; args: Record<string, unknown> }[]; model: string; usage: { input: number; output: number; costUsd: number; ms: number } };
+
+/** Pregunta con registro de consumo: cada ronda con Gemini suma tokens, también si la pregunta termina en error */
+export async function chat(history: ChatMessage[]): Promise<ChatResult> {
+  const started = Date.now();
+  const meter = { model: "", input: 0, output: 0, tools: 0 };
+  const save = async (error?: string) => {
+    if (!meter.input && !meter.output) return { costUsd: 0 };
+    const cost = await costOf(meter.model, meter);
+    await recordUsage({ question: history.at(-1)?.text ?? "", model: meter.model, input: meter.input, output: meter.output, cost, ms: Date.now() - started, tools: meter.tools, ...(error ? { error } : {}) });
+    return { costUsd: cost };
+  };
+  try {
+    const r = await run(history, meter);
+    const { costUsd } = await save();
+    return { ...r, model: meter.model || r.model, usage: { input: meter.input, output: meter.output, costUsd, ms: Date.now() - started } };
+  } catch (err) {
+    await save((err as Error).message);
+    throw err;
+  }
+}
+
+async function run(history: ChatMessage[], meter: { model: string; input: number; output: number; tools: number }) {
   const { apiKey, model } = await getAiConfig();
   if (!apiKey) throw new Error("Falta la API key de Gemini: cárgala en Gestión → Administrador → AI DreamTeam.");
+  meter.model = model;
   const contents: Content[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
   const used: { name: string; args: Record<string, unknown> }[] = [];
-  let tokens = 0;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const json = await callGemini(apiKey, model, contents);
-    tokens += json.usageMetadata?.totalTokenCount ?? 0;
+    const u = json.usageMetadata ?? {};
+    meter.input += (u.promptTokenCount ?? 0) + (u.toolUsePromptTokenCount ?? 0);
+    // El razonamiento interno se cobra como salida
+    meter.output += (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0);
+    if (json.modelVersion) meter.model = json.modelVersion;
     const cand = json.candidates?.[0];
     const content = cand?.content;
     if (!content?.parts?.length) {
@@ -88,16 +119,17 @@ export async function chat(history: ChatMessage[]) {
         .map((p) => p.text)
         .join("")
         .trim();
-      return { text: text || "No obtuve una respuesta. Intenta preguntar de otra forma.", tools: used, model, tokens };
+      return { text: text || "No obtuve una respuesta. Intenta preguntar de otra forma.", tools: used, model };
     }
     const responses: Part[] = [];
     for (const p of calls) {
       const fc = p.functionCall!;
       used.push({ name: fc.name, args: fc.args ?? {} });
+      meter.tools++;
       const result = await runTool(fc.name, fc.args ?? {});
       responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response: { result } } });
     }
     contents.push({ role: "user", parts: responses });
   }
-  return { text: "La consulta necesitó demasiados pasos. Prueba con una pregunta más acotada (un mes o una campaña).", tools: used, model, tokens };
+  return { text: "La consulta necesitó demasiados pasos. Prueba con una pregunta más acotada (un mes o una campaña).", tools: used, model };
 }

@@ -1,5 +1,5 @@
 # Portal DreamTeam · /etc/systemd/system/portal-worker.service
-# Programa y envía los reportes (Playwright + correo + WhatsApp). Va aparte del API para no cargarlo.
+# Programa y envía los reportes (Playwright + correo). Va aparte del API para no cargarlo.
 # systemctl daemon-reload && systemctl enable --now portal-worker
 # Logs: journalctl -u portal-worker -f
 

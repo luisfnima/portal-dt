@@ -4,6 +4,7 @@
  * - El worker descarga SICA día por día, suma las llamadas en memoria y guarda solo el resumen diario
  *   (SicaUsage para el costo, SicaAgentDay para las horas por asesor). No se guarda cada llamada.
  *   Hoy y ayer se vuelven a descargar en cada ciclo; los días anteriores quedan cerrados (SicaDay.final).
+ * - Además guarda aparte las llamadas a números de clientes con venta (SicaSaleCall) para el Seguimiento BO.
  * - El coste se calcula al consultar, con las tarifas vigentes por operador (troncal), en soles por minuto.
  */
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { env } from "../lib/env.js";
 import { prisma } from "../lib/prisma.js";
 import { decryptPassword, encryptPassword } from "../lib/vault.js";
 import { limaToday } from "../reports/time.js";
+import { salePhones } from "./bo.js";
 
 const CONFIG_KEY = "sica.config";
 const RATES_KEY = "sica.rates";
@@ -160,7 +162,14 @@ type SicaRow = {
   CallType?: string | null;
   Duration?: number | string | null;
   Phone?: string | null;
+  ResultName?: string | null;
 };
+
+/** "dd/MM/yyyy HH:mm:ss" de SICA (hora de Lima) → "aaaa-mm-ddThh:mm:ss" */
+function sicaTime(v: unknown) {
+  const m = String(v ?? "").match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2}:\d{2})/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}T${m[4]}` : null;
+}
 
 async function fetchSicaDay(day: string) {
   const cfg = await getSicaConfig();
@@ -203,8 +212,9 @@ async function fetchSicaDay(day: string) {
  * Descarga un día y reemplaza su resumen. Las llamadas se suman en memoria y se descartan:
  * solo se guardan los totales que usan el Reporte de consumo (SicaUsage) y el Dashboard de ventas (SicaAgentDay).
  */
-async function syncDay(day: string, final: boolean) {
+async function syncDay(day: string, final: boolean, phones: Set<string>) {
   const rows = await fetchSicaDay(day);
+  const saleCalls: { day: string; at: string; phone: string; userName: string; campaign: string; trunk: string; callType: string; duration: number; result: string }[] = [];
   const usage = new Map<string, { day: string; campaign: string; trunk: string; lead: string; manual: boolean; short: boolean; calls: number; seconds: number; billMin: number }>();
   const agents = new Map<string, { day: string; userName: string; campaign: string; calls: number; seconds: number; longCalls: number }>();
   let total = 0;
@@ -225,6 +235,21 @@ async function syncDay(day: string, final: boolean) {
     u.billMin += Math.ceil(duration / 60);
     usage.set(uk, u);
     const user = normName(c.UserName);
+    const phone = String(c.Phone ?? "").replace(/\D/g, "").slice(-9);
+    const at = phones.has(phone) ? sicaTime(c.RecordingAsteriskDate) : null;
+    if (at) {
+      saleCalls.push({
+        day,
+        at,
+        phone,
+        userName: user,
+        campaign,
+        trunk: String(c.TrunkContext ?? "").trim(),
+        callType: String(c.CallType ?? "").trim(),
+        duration,
+        result: String(c.ResultName ?? "").trim(),
+      });
+    }
     if (user) {
       const ak = `${user}|${campaign}`;
       const a = agents.get(ak) ?? { day, userName: user, campaign, calls: 0, seconds: 0, longCalls: 0 };
@@ -238,16 +263,24 @@ async function syncDay(day: string, final: boolean) {
     async (tx) => {
       await tx.sicaUsage.deleteMany({ where: { day } });
       await tx.sicaAgentDay.deleteMany({ where: { day } });
+      await tx.sicaSaleCall.deleteMany({ where: { day } });
+      if (saleCalls.length) await tx.sicaSaleCall.createMany({ data: saleCalls });
       if (usage.size) await tx.sicaUsage.createMany({ data: [...usage.values()] });
       if (agents.size) await tx.sicaAgentDay.createMany({ data: [...agents.values()] });
       await tx.sicaDay.upsert({ where: { day }, create: { day, calls: total, final }, update: { calls: total, final } });
     },
     { timeout: 120_000 },
   );
-  return total;
+  return { total, saleCalls: saleCalls.length };
 }
 
-export type SyncState = { at?: string; ok?: boolean; error?: string | null; days?: number; pending?: boolean; reviewedDay?: string };
+/**
+ * Sube cuando SICA debe volver a bajar todo el histórico para llenar datos nuevos
+ * (2 = llamadas a clientes con venta para el Seguimiento BO).
+ */
+const DATA_VERSION = 3;
+
+export type SyncState = { dataVersion?: number; at?: string; ok?: boolean; error?: string | null; days?: number; pending?: boolean; reviewedDay?: string };
 
 /** Días cerrados que se vuelven a revisar una vez al día (SICA a veces registra llamadas con retraso) */
 const REVIEW_DAYS = 7;
@@ -263,17 +296,29 @@ export async function syncSica(log: (msg: string) => void = () => undefined) {
     await writeSetting(STATE_KEY, { ...state, at: new Date().toISOString(), ok: false, error: "Falta el token de SICA" });
     return;
   }
+  if (state.dataVersion !== DATA_VERSION) {
+    // Se marcan los días cerrados como pendientes: el histórico se vuelve a bajar por tandas con los datos nuevos
+    await prisma.sicaDay.updateMany({ where: { final: true }, data: { final: false } });
+    state.dataVersion = DATA_VERSION;
+    await writeSetting(STATE_KEY, state);
+    log("SICA: se vuelve a bajar el histórico para el Seguimiento BO");
+  }
   const today = limaToday();
   const yesterday = addDays(today, -1);
+  const phones = await salePhones();
+  // Sin los números del CRM todavía (primer arranque), el histórico se guardaría sin las llamadas a clientes:
+  // se espera a que el worker cargue las ventas y mientras tanto solo se actualizan hoy y ayer
+  const waitCrm = phones.size === 0;
+  if (waitCrm) log("SICA: esperando los números de clientes del CRM para bajar el histórico");
   const done = new Set((await prisma.sicaDay.findMany({ where: { final: true }, select: { day: true } })).map((d) => d.day));
   const missing: string[] = [];
   for (let d = cfg.from; d < yesterday; d = addDays(d, 1)) if (!done.has(d)) missing.push(d);
   // Lo más reciente primero: el mes en curso aparece completo antes
   missing.reverse();
-  const batch = missing.slice(0, DAYS_PER_CYCLE);
+  const batch = waitCrm ? [] : missing.slice(0, DAYS_PER_CYCLE);
   // Repaso diario: una vez por día se vuelven a bajar los 7 días anteriores a ayer (ya cerrados)
   const review: string[] = [];
-  if (!missing.length && state.reviewedDay !== today) {
+  if (!waitCrm && !missing.length && state.reviewedDay !== today) {
     for (let i = 2; i <= REVIEW_DAYS + 1; i++) {
       const d = addDays(today, -i);
       if (d >= cfg.from) review.push(d);
@@ -283,9 +328,9 @@ export async function syncSica(log: (msg: string) => void = () => undefined) {
   try {
     for (const day of [today, yesterday, ...batch, ...review]) {
       if (day < cfg.from) continue;
-      const n = await syncDay(day, day < yesterday);
+      const n = await syncDay(day, day < yesterday, phones);
       synced++;
-      log(`SICA ${day}: ${n} llamadas`);
+      log(`SICA ${day}: ${n.total} llamadas · ${n.saleCalls} a clientes con venta`);
     }
     if (review.length) log(`SICA: repaso diario de ${review.length} días cerrados`);
     await writeSetting(STATE_KEY, {

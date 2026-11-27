@@ -5,7 +5,7 @@ Una sola plataforma para los colaboradores de DreamTeam Contact Center, es decir
 - **Panel de colaboradores** (`/app`): quien no es Administrador entra a un inicio sin barra lateral, con un bloque con foto por cada módulo de su rol (la foto se elige en Administración → Módulos). Cada persona ve los módulos de su rol (CRM, Reportes, Campus, Correo, Directorio, Comunicados…), con favoritos, accesos rápidos y buscador `Ctrl K`.
 - **Dashboard de ventas** (módulo del panel): las ventas del CRM (cada ficha es una venta) cruzadas con las llamadas de SICA, en 7 vistas: Hoy, Mes, Calidad de venta, Personas, Eficiencia, Objetivos y Fichas con el audio del contrato.
 - **Centro de Reportes** (módulo del panel): reportes que salen solos por correo (cuenta de Google o el correo del dominio por SMTP), con el contenido, los destinatarios y los horarios que se definen desde la pantalla.
-- **Reportes administrativos** (solo Administrador): Reporte de consumo, el costo telefónico de SICA por campaña y operador.
+- **Reportes administrativos** (solo Administrador): Reporte de consumo, el costo telefónico de SICA por campaña y operador, y Seguimiento BO, el flujo de cada venta (llamada de venta, grabación, 2 fides y 2 contras diarias de Backoffice) cruzando el CRM con SICA.
 - **Administración** (`/admin`): módulos, usuarios, roles y permisos, comunicados, auditoría y configuración, cada una protegida por su permiso.
 
 Reemplaza la "Consola de Colaboradores" del repo DT-deployment, cuyo login vivía en el JavaScript del navegador. Aquí el acceso, los permisos y la restricción por IP se validan en el servidor.
@@ -90,7 +90,7 @@ Las conexiones (cuenta de correo y API key del CRM) se cargan en **Centro de Rep
 |---|---|---|
 | Reportes programados | Cada minuto revisa horarios | Centro de Reportes → Resumen |
 | Ventas del CRM → Dashboard de ventas | 5 min (últimos 90 días) y completo cada 6 h | Dashboard de ventas, arriba a la derecha |
-| Llamadas de SICA → Reporte de consumo | 15 min (hoy y ayer) y repaso diario de los 7 días anteriores. Se guarda solo el resumen diario (`SicaUsage`, `SicaAgentDay`), no cada llamada | Reportes administrativos → Conexión SICA → Monitor |
+| Llamadas de SICA → Reporte de consumo | 15 min (hoy y ayer) y repaso diario de los 7 días anteriores. Se guarda solo el resumen diario (`SicaUsage`, `SicaAgentDay`), no cada llamada; aparte, las llamadas a números de clientes con venta (`SicaSaleCall`) para el Seguimiento BO | Reportes administrativos → Conexión SICA → Monitor |
 | Promedio de 3 meses para objetivos | Día 1 de cada mes | Dashboard de ventas → Objetivos |
 | Monitor | 5 min: si SICA o el CRM se atrasan más de 30 min, avisa por correo | Reportes administrativos → Conexión SICA → Monitor y avisos |
 
@@ -145,7 +145,7 @@ server/   API Express 5 + Prisma (PostgreSQL en local y en producción)
   src/routes/            auth, portal (colaborador), modules, users, roles, announcements, admin, settings, reports
   src/reports/           motor de reportes: definición, CRM, HTML, Excel, Playwright, correo
   src/sales/             Dashboard de ventas: sincronización del CRM, reglas de negocio e indicadores
-  src/admin-reports/     Reporte de consumo: descarga de SICA, tarifas y correo
+  src/admin-reports/     Reporte de consumo (descarga de SICA, tarifas y correo) y Seguimiento BO (bo.ts)
   src/worker.ts          worker: reportes, sincronización de SICA y del CRM, monitor
   src/lib/               auth, permisos, IP, auditoría, ajustes, cifrado
 web/      React 19 + Vite + Tailwind 4 + componentes estilo shadcn/ui (Radix)

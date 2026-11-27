@@ -7,11 +7,15 @@
 --  · Se puede ejecutar más de una vez: si una tabla ya existe (p. ej. porque update.sh
 --    ya corrió "prisma db push"), se salta sin error.
 --  · Va en una transacción: si algo falla, no se aplica nada.
---  · Solo crea tablas nuevas y cambia un valor por defecto: NO borra ni modifica datos.
+--  · Solo crea tablas nuevas, agrega una columna vacía y cambia un valor por defecto:
+--    NO borra ni modifica datos.
+--  · Si ya ejecutaste una versión anterior de este archivo, ejecútalo de nuevo: solo agrega
+--    lo que falta (Seguimiento BO: tabla "SicaSaleCall" y columna "CrmSale"."phones").
 --
 -- Lo demás (reorganizar módulos, convertir el Dashboard de ventas en pantalla interna,
 -- crear Reportes administrativos, retirar los destinatarios de WhatsApp) lo hace el
--- propio portal la primera vez que arranca el API con el código nuevo.
+-- propio portal la primera vez que arranca el API con el código nuevo (también el nuevo
+-- enlace del CRM Corporativo).
 -- ════════════════════════════════════════════════════════════════════════════
 
 BEGIN;
@@ -57,6 +61,23 @@ CREATE TABLE IF NOT EXISTS "SicaDay" (
     CONSTRAINT "SicaDay_pkey" PRIMARY KEY ("day")
 );
 
+-- Seguimiento BO: solo las llamadas de SICA a números de clientes con venta (no todas)
+CREATE TABLE IF NOT EXISTS "SicaSaleCall" (
+    "id" SERIAL NOT NULL,
+    "day" TEXT NOT NULL,
+    "at" TEXT NOT NULL,
+    "phone" TEXT NOT NULL,
+    "userName" TEXT NOT NULL,
+    "campaign" TEXT NOT NULL,
+    "trunk" TEXT NOT NULL,
+    "callType" TEXT NOT NULL,
+    "duration" DOUBLE PRECISION NOT NULL,
+    "result" TEXT NOT NULL,
+    CONSTRAINT "SicaSaleCall_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "SicaSaleCall_day_idx" ON "SicaSaleCall"("day");
+CREATE INDEX IF NOT EXISTS "SicaSaleCall_phone_idx" ON "SicaSaleCall"("phone");
+
 -- ── Dashboard de ventas ──
 
 -- Copia de las fichas del CRM (cada ficha = una venta); la llena el worker
@@ -94,6 +115,8 @@ CREATE TABLE IF NOT EXISTS "CrmSale" (
 CREATE INDEX IF NOT EXISTS "CrmSale_day_idx" ON "CrmSale"("day");
 CREATE INDEX IF NOT EXISTS "CrmSale_month_campaignKey_idx" ON "CrmSale"("month", "campaignKey");
 CREATE INDEX IF NOT EXISTS "CrmSale_agentKey_idx" ON "CrmSale"("agentKey");
+-- Números del cliente de cada ficha (para el Seguimiento BO); el worker la llena en la primera carga
+ALTER TABLE "CrmSale" ADD COLUMN IF NOT EXISTS "phones" JSONB;
 
 -- Objetivo mensual por asesor
 CREATE TABLE IF NOT EXISTS "SalesTarget" (
@@ -149,7 +172,7 @@ DECLARE
   t text;
 BEGIN
   SELECT tableowner INTO dueno FROM pg_tables WHERE schemaname = 'public' AND tablename = 'User';
-  FOREACH t IN ARRAY ARRAY['SicaUsage','SicaAgentDay','SicaDay','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent'] LOOP
+  FOREACH t IN ARRAY ARRAY['SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent'] LOOP
     EXECUTE format('ALTER TABLE public.%I OWNER TO %I', t, dueno);
   END LOOP;
   RAISE NOTICE 'Tablas nuevas asignadas a %', dueno;
@@ -157,7 +180,7 @@ END $$;
 
 COMMIT;
 
--- Comprobación (opcional): debe listar las 8 tablas con el mismo dueño que "User".
+-- Comprobación (opcional): debe listar las 9 tablas con el mismo dueño que "User".
 -- SELECT tablename, tableowner FROM pg_tables
--- WHERE schemaname = 'public' AND tablename IN ('User','SicaUsage','SicaAgentDay','SicaDay','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent')
+-- WHERE schemaname = 'public' AND tablename IN ('User','SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent')
 -- ORDER BY tablename;

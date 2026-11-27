@@ -9,6 +9,7 @@ import { cn, formatDateTime, timeAgo } from "@/lib/utils";
 import { PageHeader, StatCard } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Field, Input, NativeSelect } from "@/components/ui/form";
+import { BoFollowupReport } from "./bo-followup";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/misc";
 
 // ── Tipos de la API ──
@@ -77,7 +78,10 @@ export function AdminReportsScreen() {
   return (
     <>
       <PageHeader title="Reportes administrativos" description="Reportes de gestión con costos de la operación. Solo los ve el Administrador." />
-      <div className="min-w-0">{current.key === "consumos" && <ConsumptionReport />}</div>
+      <div className="min-w-0">
+        {current.key === "consumos" && <ConsumptionReport />}
+        {current.key === "seguimiento-bo" && <BoFollowupReport />}
+      </div>
     </>
   );
 }

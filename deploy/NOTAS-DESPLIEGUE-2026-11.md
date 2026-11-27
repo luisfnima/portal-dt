@@ -8,6 +8,8 @@ Notas para subir esta rama al VPS. El despliegue es el de siempre (`deploy/updat
 |---|---|
 | **Dashboard de ventas** dentro del portal (antes era un enlace al Apps Script). El worker copia las fichas del CRM a la tabla `CrmSale` cada 5 min. Vistas: Hoy, Mes, Calidad de venta, Personas, Eficiencia, Objetivos y Fichas con el audio del contrato | Ventas → Dashboard de ventas |
 | **Reporte de consumo** (costo telefónico de SICA por campaña y operador). El worker descarga la API de grabaciones de SICA cada 15 min y guarda **solo el resumen diario** (no cada llamada): ~60 filas por día en lugar de ~30 000 | Gestión → Reportes administrativos → Reporte de consumo (solo Administrador) |
+| **Seguimiento BO** (migrado del "Panel BO" de Apps Script): por cada venta, llamada de venta, grabación del contrato y las 2 fides y 2 contras diarias de Backoffice hasta el cierre. Vistas Flujo por venta, Corte de ventas, Efectividad por troncal y Reglas y BO (lista de BO y parámetros editables). El worker guarda aparte solo las llamadas de SICA a números de clientes con venta (tabla `SicaSaleCall`, ~700 por día) | Gestión → Reportes administrativos → Seguimiento BO (solo Administrador) |
+| **CRM Corporativo** abre `https://crm.dreamteam.com.pe/sales/dashboard` | Ventas → CRM Corporativo |
 | Plantilla **Consumo telefónico (SICA)** en el Centro de Reportes (solo correo, solo Administrador) | Centro de Reportes → Nuevo reporte |
 | **Cuenta de correo por SMTP del dominio** (además de Gmail) | Gestión → Administrador |
 | **Se elimina WhatsApp / Evolution API** por completo | — |
@@ -19,7 +21,9 @@ Notas para subir esta rama al VPS. El despliegue es el de siempre (`deploy/updat
 
 ## Lo que pasa solo al arrancar el API (una sola vez)
 
-- **Tablas nuevas** (`prisma db push` del `update.sh`): `CrmSale`, `SalesTarget`, `SalesAverage`, `SalesDailyTarget`, `SalesExcludedAgent`, `SicaUsage`, `SicaAgentDay`, `SicaDay`. No borran ni modifican datos existentes; el único cambio en una tabla existente es el valor por defecto de `Recipient.kind` (`EMAIL`).
+- **Tablas nuevas** (`prisma db push` del `update.sh`): `CrmSale`, `SalesTarget`, `SalesAverage`, `SalesDailyTarget`, `SalesExcludedAgent`, `SicaUsage`, `SicaAgentDay`, `SicaDay`, `SicaSaleCall`. No borran ni modifican datos existentes; en tablas existentes solo cambia el valor por defecto de `Recipient.kind` (`EMAIL`) y se agrega la columna vacía `CrmSale.phones`.
+- **Carga inicial del Seguimiento BO** (worker): primero una carga completa del CRM para tomar los números de cada cliente; recién entonces SICA vuelve a bajar su histórico por tandas (unos 15 min) guardando las llamadas a esos números. Mientras tanto el log dice "SICA: esperando los números de clientes del CRM".
+- **Enlace del CRM Corporativo**: pasa a `https://crm.dreamteam.com.pe/sales/dashboard` una sola vez (ajuste `modules.crmUrl`); si luego se cambia a mano desde Módulos, no se pisa.
 - **Reorganización de módulos** (`applyModuleLayout`): cambia sección, orden, descripción y etiqueta de los 11 módulos, y convierte **Dashboard de ventas** en pantalla interna. Se marca en el ajuste `modules.layout` y no se repite: si después alguien reordena a mano, no se pisa.
 - Se crea el módulo **Reportes administrativos** (visible solo para el Administrador).
 - Se crea el módulo **Administrador** (sección Gestión): reúne las API keys y conexiones (CRM, correo, SICA) y el monitor. Por defecto solo lo ve el Administrador; se puede habilitar a otros roles desde Administración → Módulos.

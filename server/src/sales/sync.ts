@@ -19,6 +19,35 @@ const str = (v: unknown) => {
   const s = v === null || v === undefined ? "" : String(v).trim();
   return s && s !== "-" ? s : null;
 };
+/** Campos del CRM con números del cliente y la etiqueta con que se muestran (igual que el panel BO del Apps Script) */
+const PHONE_FIELDS: [RegExp, string][] = [
+  [/^cliente_m_de_contacto$/, "Contacto"],
+  [/^numero_cliente$/, "Cliente"],
+  [/^numero$/, "Línea"],
+  [/^fijo_numero_a_portar$/, "Fijo a portar"],
+  [/^fijo_numero_asignado$/, "Fijo asignado"],
+  [/^movil_principal_telefono_movil$/, "Móvil"],
+  [/^movil_principal_numero_a_portar_movil_principal$/, "Móvil a portar"],
+  [/^movil_principal_numero_asignado$/, "Móvil asignado"],
+  [/^linea_(\d)_telefono_movil$/, "Línea $1"],
+  [/^linea_(\d)_numero_a_portar$/, "Línea $1 a portar"],
+  [/^linea_(\d)_numero_asignado$/, "Línea $1 asignada"],
+];
+
+/** Números del cliente: últimos 9 dígitos (empiezan con 6, 7, 8 o 9) → etiqueta */
+function phonesOf(r: Row) {
+  const out: Record<string, string> = {};
+  for (const k of Object.keys(r)) {
+    for (const [re, label] of PHONE_FIELDS) {
+      const m = k.match(re);
+      if (!m) continue;
+      const d = String(r[k] ?? "").replace(/\D/g, "").slice(-9);
+      if (d.length === 9 && /^[6789]/.test(d) && !out[d]) out[d] = label.replace("$1", m[1] ?? "");
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 const dayOf = (v: unknown) => {
   const m = String(v ?? "").match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return null;
@@ -59,6 +88,7 @@ function mapRow(r: Row) {
     cancelDay: dayOf(r.cabecera_fecha_de_cancelacion ?? r.fecha_cancelacion),
     successDay: dayOf(r.cabecera_f_instalacion ?? r.fecha_entrega ?? r.fecha_de_instalacion ?? r.activation_date),
     audioUrl: [r.audio_venta, r.audio].map(str).find((u) => u && /^https:\/\//.test(u)) ?? null,
+    phones: phonesOf(r),
     crmUpdatedAt: new Date(String(r.updated_at ?? r.sale_date)),
   };
 }
@@ -69,7 +99,10 @@ async function fetchPage(url: URL, apiKey: string) {
   return (await res.json()) as { total?: number; data?: Row[] };
 }
 
-type State = { lastFull?: number; at?: string; ok?: boolean; error?: string | null; rows?: number; total?: number };
+/** Sube cuando se agregan campos: obliga a una carga completa para llenarlos en las fichas antiguas */
+const FIELDS_VERSION = 2;
+
+type State = { fieldsVersion?: number; lastFull?: number; at?: string; ok?: boolean; error?: string | null; rows?: number; total?: number };
 
 async function readState(): Promise<State> {
   const row = await prisma.setting.findUnique({ where: { key: STATE_KEY } });
@@ -89,7 +122,7 @@ export async function syncSales(log: (m: string) => void = () => undefined, forc
     await writeState({ ...state, at: new Date().toISOString(), ok: false, error: "Falta la API key del CRM" });
     return;
   }
-  const full = force || !state.lastFull || Date.now() - state.lastFull >= FULL_EVERY_MS;
+  const full = force || state.fieldsVersion !== FIELDS_VERSION || !state.lastFull || Date.now() - state.lastFull >= FULL_EVERY_MS;
   const since = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString().slice(0, 10);
   try {
     const rows: ReturnType<typeof mapRow>[] = [];
@@ -122,7 +155,7 @@ export async function syncSales(log: (m: string) => void = () => undefined, forc
       const gone = existing.filter((e) => !ids.has(e.id)).map((e) => e.id);
       if (gone.length) await prisma.crmSale.deleteMany({ where: { id: { in: gone } } });
     }
-    await writeState({ lastFull: full ? Date.now() : state.lastFull, at: new Date().toISOString(), ok: true, error: null, rows: valid.length, total });
+    await writeState({ fieldsVersion: full ? FIELDS_VERSION : state.fieldsVersion, lastFull: full ? Date.now() : state.lastFull, at: new Date().toISOString(), ok: true, error: null, rows: valid.length, total });
     log(`Ventas CRM: ${valid.length} fichas sincronizadas (${full ? "completa" : `desde ${since}`})`);
   } catch (err) {
     await writeState({ ...state, at: new Date().toISOString(), ok: false, error: (err as Error).message });

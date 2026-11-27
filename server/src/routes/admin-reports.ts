@@ -7,6 +7,7 @@ import { ADMIN_ROLE_KEY } from "../lib/permissions.js";
 import { audit } from "../lib/audit.js";
 import { consumptionReport, getRates, requestSync, updateRates } from "../admin-reports/sica.js";
 import { limaToday } from "../reports/time.js";
+import { boReport, getBoConfig, updateBoConfig } from "../admin-reports/bo.js";
 
 /** Reportes administrativos: solo el Administrador (Admin / TI), y con el módulo activo */
 export const adminReportsRouter = Router();
@@ -45,4 +46,20 @@ adminReportsRouter.post("/sincronizar", async (req, res) => {
   await requestSync();
   await audit(req, "sync", "sica", { detail: "Sincronización manual" });
   res.json({ ok: true });
+});
+
+// ── Seguimiento BO ──
+
+adminReportsRouter.get("/seguimiento-bo", async (req, res) => {
+  res.json(await boReport(monthParam.parse(req.query.month)));
+});
+
+adminReportsRouter.get("/seguimiento-bo/reglas", async (_req, res) => {
+  res.json(await getBoConfig());
+});
+
+adminReportsRouter.put("/seguimiento-bo/reglas", async (req, res) => {
+  const cfg = await updateBoConfig(req.body);
+  await audit(req, "update", "bo.config", { detail: `${cfg.bos.length} BO · ${cfg.metaDia} por día · ${cfg.minToque} s` });
+  res.json(cfg);
 });

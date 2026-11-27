@@ -814,6 +814,28 @@ model SicaDay {
   syncedAt DateTime @updatedAt
 }
 
+/// Seguimiento BO: solo las llamadas de SICA a números de clientes con venta en el CRM
+/// (no se guarda el resto). Se reemplazan por día igual que el resumen de consumo.
+model SicaSaleCall {
+  id       Int     @id @default(autoincrement())
+  day      String
+  /// Fecha y hora en hora de Lima (aaaa-mm-ddThh:mm:ss)
+  at       String
+  /// Últimos 9 dígitos del número llamado
+  phone    String
+  /// Usuario de SICA normalizado (mayúsculas, sin tildes ni " 2")
+  userName String
+  campaign String
+  trunk    String
+  callType String
+  duration Float
+  /// Tipificación (ResultName de SICA)
+  result   String
+
+  @@index([day])
+  @@index([phone])
+}
+
 /// Dashboard de ventas: copia de las fichas del CRM (cada ficha = una venta). La sincroniza el worker.
 model CrmSale {
   id            Int      @id
@@ -847,6 +869,8 @@ model CrmSale {
   successDay    String?
   /// Audio del contrato (URL del CRM)
   audioUrl      String?
+  /// Números del cliente (últimos 9 dígitos → etiqueta del campo del CRM), para el Seguimiento BO
+  phones        Json?
   crmUpdatedAt  DateTime
   syncedAt      DateTime @updatedAt
 

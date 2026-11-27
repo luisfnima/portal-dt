@@ -12,7 +12,10 @@ export const MODULE_TYPE_LABEL = { INTERNAL: "Pantalla interna", LINK: "Enlace e
  * y se abren con ?r=<key>. La primera es la que se abre por defecto.
  */
 export const MODULE_SUBPAGES: Record<string, { key: string; label: string; description: string }[]> = {
-  "reportes-admin": [{ key: "consumos", label: "Reporte de consumo", description: "Consumo telefónico de SICA por campaña y operador" }],
+  "reportes-admin": [
+    { key: "consumos", label: "Reporte de consumo", description: "Consumo telefónico de SICA por campaña y operador" },
+    { key: "seguimiento-bo", label: "Seguimiento BO", description: "Llamada de venta, grabación, fides y contras de cada venta" },
+  ],
 };
 export const SUBPAGE_PARAM = "r";
 

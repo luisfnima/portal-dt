@@ -1,5 +1,5 @@
 import { prisma } from "./prisma.js";
-import { DEFAULT_MODULES, DEFAULT_ROLES, MODULE_LAYOUT } from "./defaults.js";
+import { CRM_URL, DEFAULT_MODULES, DEFAULT_ROLES, MODULE_LAYOUT } from "./defaults.js";
 import { BASE_ROLE_KEYS, ROLE_MATRIX, type Grant } from "./role-matrix.js";
 import { normalizeAccess } from "./module-access.js";
 import { syncInventory } from "./inventory-migrate.js";
@@ -91,6 +91,22 @@ async function removeWhatsAppRecipients() {
   console.log(`WhatsApp retirado: ${gone.length} destinatario(s) eliminados (${gone.map((g) => g.name).join(", ")})`);
 }
 
+/**
+ * El CRM Corporativo ahora abre el dashboard de ventas del CRM. Se aplica una sola vez (ajuste "modules.crmUrl"):
+ * si después alguien cambia el enlace desde Administración → Módulos, no se pisa.
+ */
+async function updateCrmLink() {
+  const done = await prisma.setting.findUnique({ where: { key: "modules.crmUrl" } });
+  if (done && JSON.parse(done.value) === CRM_URL) return;
+  const res = await prisma.module.updateMany({ where: { key: "crm" }, data: { url: CRM_URL } });
+  await prisma.setting.upsert({
+    where: { key: "modules.crmUrl" },
+    create: { key: "modules.crmUrl", value: JSON.stringify(CRM_URL) },
+    update: { value: JSON.stringify(CRM_URL) },
+  });
+  if (res.count) console.log(`CRM Corporativo ahora abre ${CRM_URL}`);
+}
+
 /** Todo lo que el API alinea al arrancar */
 export async function startupSync() {
   try {
@@ -98,6 +114,7 @@ export async function startupSync() {
     await syncInventory();
     await applyModuleLayout();
     await removeWhatsAppRecipients();
+    await updateCrmLink();
   } catch (err) {
     console.error("No se pudo sincronizar la matriz de roles / inventario:", err);
   }

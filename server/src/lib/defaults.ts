@@ -50,6 +50,9 @@ type DefaultModule = {
   roles: string[];
 };
 
+/** CRM Corporativo: entra directo al dashboard de ventas (si no hay sesión, el CRM pide iniciarla) */
+export const CRM_URL = "https://crm.dreamteam.com.pe/sales/dashboard";
+
 const RAW_MODULES: DefaultModule[] = [
   {
     key: "crm",
@@ -59,7 +62,7 @@ const RAW_MODULES: DefaultModule[] = [
     icon: "Headset",
     color: "#0A0A0A",
     type: "LINK",
-    url: "https://crm.dreamteam.com.pe/login",
+    url: CRM_URL,
     section: "Ventas",
     newTab: true,
     roles: ["supervisor", "asesor", "backoffice"],

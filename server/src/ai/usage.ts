@@ -106,10 +106,15 @@ type Recent = { at: string; question: string; model: string; input: number; outp
  */
 type Balance = { amount: number | null; since: string; at: string | null; base: Record<string, Day> };
 /**
+ * Saldo consultado en la cuenta. El proveedor dice cuánto queda, pero no cuánto se recargó: full (la barra llena)
+ * es el saldo más alto visto desde la última recarga, que se reconoce porque el saldo sube.
+ */
+type RealBalance = { full: number; last: number };
+/**
  * days[día][modelo]: por modelo para poder recalcular el costo exacto si cambian los precios.
  * budgetUsd y since son el saldo de Gemini en el formato anterior, hasta que se guarda uno nuevo en balances.
  */
-type Stored = { balances?: Record<string, Balance>; budgetUsd: number; since: string; prices: Price[]; days: Record<string, Record<string, Day>>; recent: Recent[] };
+type Stored = { real?: Record<string, RealBalance>; balances?: Record<string, Balance>; budgetUsd: number; since: string; prices: Price[]; days: Record<string, Record<string, Day>>; recent: Recent[] };
 
 const fresh = (): Stored => ({ budgetUsd: 10, since: limaToday(), prices: DEFAULT_PRICES, days: {}, recent: [] });
 
@@ -209,17 +214,40 @@ export async function setBalance(provider: string, raw: unknown) {
   return amount;
 }
 /** Al quitar un proveedor, si se agrega otra vez (quizá con otra cuenta) no debe heredar su saldo */
-export const clearBalance = (provider: string) => mutate((s) => setBalanceIn(s, provider, null));
+export const clearBalance = (provider: string) =>
+  mutate((s) => {
+    setBalanceIn(s, provider, null);
+    delete s.real?.[provider];
+  });
+/** Con una clave nueva puede ser otra cuenta: la barra del saldo real empieza de nuevo */
+export const forgetRealBalance = (provider: string) =>
+  mutate((s) => {
+    delete s.real?.[provider];
+  });
+
+/** Guarda el saldo consultado y devuelve con cuánto se considera llena la barra */
+async function observeReal(provider: string, now: number) {
+  let full = now;
+  await mutate((s) => {
+    const prev = s.real?.[provider];
+    full = !prev || now > prev.last + 0.005 ? now : prev.full;
+    s.real = { ...s.real, [provider]: { full, last: now } };
+  });
+  return full;
+}
 
 /**
  * Saldo disponible de cada IA agregada:
+ *  amount es con cuánto se considera llena su barra: el saldo escrito o, si es real, el más alto desde la última recarga
  *  real = consultado en su cuenta · estimated = saldo escrito menos el gasto estimado desde entonces
  *  none = falta escribirlo · unavailable = no se pudo consultar la cuenta
  */
 export async function balances() {
-  const [s, providers, real] = await Promise.all([read(), providerPricing(), deepseekBalance()]);
+  const [providers, real] = await Promise.all([providerPricing(), deepseekBalance()]);
+  const full = real === null ? null : await observeReal("deepseek", real);
+  const s = await read();
   const items = providers.map(({ id, name }) => {
-    if (id === "deepseek") return { id, name, source: real === null ? ("unavailable" as const) : ("real" as const), remaining: real, amount: null, spent: null, since: null, at: null, unpriced: 0 };
+    if (id === "deepseek") return { id, name, source: real === null ? ("unavailable" as const) : ("real" as const), remaining: real, amount: full, spent: null, since: null, at: null, unpriced: 0 };
     const b = balanceOf(s, id);
     if (!b || b.amount === null) return { id, name, source: "none" as const, remaining: null, amount: null, spent: null, since: null, at: null, unpriced: 0 };
     const used = usedSince(s, id, b);

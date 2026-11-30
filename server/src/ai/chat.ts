@@ -60,6 +60,7 @@ async function callGemini(apiKey: string, model: string, system: string, content
     } catch {
       /* texto plano */
     }
+    if (res.status === 402) throw new Error("La cuenta de Gemini se quedó sin saldo. Recárgala en Google AI Studio → Billing.");
     if (res.status === 429) throw new Error("Se alcanzó el límite de uso de Gemini. Espera un minuto y vuelve a intentar.");
     if (res.status === 400 && /api key/i.test(msg)) throw new Error("Google rechazó la API key de Gemini: cárgala de nuevo en Administración → Inteligencia artificial.");
     if (res.status === 403) throw new Error("La API key de Gemini no tiene permiso para este modelo.");

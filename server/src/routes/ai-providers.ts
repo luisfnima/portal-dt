@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { audit } from "../lib/audit.js";
 import { adminView, createProvider, deleteProvider, testProvider, updateProvider } from "../ai/providers.js";
-import { balances, clearBalance, priceOf, setBalance } from "../ai/usage.js";
+import { balances, clearBalance, forgetRealBalance, priceOf, setBalance } from "../ai/usage.js";
 
 /**
  * Administración → Inteligencia artificial: API de las IA que se pueden elegir en AI DreamTeam.
@@ -32,6 +32,7 @@ aiProvidersRouter.post("/", async (req, res) => {
 
 aiProvidersRouter.put("/:id", async (req, res) => {
   const p = await updateProvider(req.params.id, req.body);
+  if (req.body?.key) await forgetRealBalance(p.id);
   // Qué cambió, sin la clave
   const changed = Object.keys((req.body as object | undefined) ?? {}).map((k) => (k === "key" ? "API key" : k === "shareClientData" ? `datos de clientes: ${p.shareClientData ? "sí" : "no"}` : k));
   await audit(req, "update", "ai.provider", { detail: `${p.name} · ${changed.join(", ")}` });

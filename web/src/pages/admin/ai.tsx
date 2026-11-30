@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, KeyRound, ListChecks, Pencil, Plus, RefreshCw, Save, Sparkles, Trash2, Wallet } from "lucide-react";
+import { CheckCircle2, ExternalLink, KeyRound, ListChecks, Pencil, Plus, RefreshCw, Save, Sparkles, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
@@ -32,6 +32,7 @@ type Balance = {
   /** real = de su cuenta · estimated = saldo escrito menos el gasto · none = sin indicar · unavailable = no se pudo consultar */
   source: "real" | "estimated" | "none" | "unavailable";
   remaining: number | null;
+  /** Con cuánto se considera llena la barra: el saldo escrito o, si es real, el más alto visto desde la última recarga */
   amount: number | null;
   spent: number | null;
   since: string | null;
@@ -84,17 +85,17 @@ export function AiProvidersPage() {
   );
 }
 
-/** Cuánto saldo queda en total y en cada IA */
+const useBalances = () => useQuery({ queryKey: BALANCES_KEY, queryFn: () => api.get<Balances>("/ai-proveedores/saldos"), refetchInterval: 60_000 });
+
+/** Cuánto saldo queda en total; el de cada IA está en su tarjeta */
 function BalancesCard() {
-  const { data, error, isFetching, refetch } = useQuery({ queryKey: BALANCES_KEY, queryFn: () => api.get<Balances>("/ai-proveedores/saldos"), refetchInterval: 60_000 });
-  const [editing, setEditing] = React.useState<Balance | null>(null);
+  const { data, error, isFetching, refetch } = useBalances();
   if (error && !data) return <Card className="p-6 text-sm text-destructive">{(error as Error).message}</Card>;
-  if (!data) return <Skeleton className="h-40" />;
+  if (!data) return <Skeleton className="h-28" />;
   const missing = data.items.filter((b) => b.remaining === null).length;
   const estimated = data.items.some((b) => b.source === "estimated");
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-end justify-between gap-4 p-5">
+    <Card className="flex flex-wrap items-end justify-between gap-4 p-5">
         <div className="grid gap-1">
           <p className="flex items-center gap-2 text-13 text-muted-foreground">
             <Wallet className="size-4" /> Saldo total disponible
@@ -106,37 +107,78 @@ function BalancesCard() {
           </p>
         </div>
         <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>
-          <RefreshCw /> Actualizar
+          <RefreshCw /> Consultar saldos
         </Button>
-      </div>
-      <ul className="grid gap-px border-t bg-border">
-        {data.items.map((b) => (
-          <li key={b.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-card px-5 py-3">
-            <div className="grid min-w-0 flex-1 basis-56 gap-0.5">
-              <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                {b.name}
-                {b.source === "real" ? <Badge variant="success">Real</Badge> : b.source === "estimated" ? <Badge variant="outline">Estimado</Badge> : null}
-                {b.remaining !== null && b.remaining < LOW && <Badge variant="danger">{b.remaining > 0 ? "Saldo bajo" : "Sin saldo"}</Badge>}
-              </span>
-              <span className="text-xs text-muted-foreground tabular-nums">{balanceDetail(b)}</span>
-              {b.unpriced > 0 && <span className="text-xs text-warning">{b.unpriced === 1 ? "1 pregunta no se descontó" : `${b.unpriced} preguntas no se descontaron`} porque su modelo no tiene precio.</span>}
-            </div>
-            <span className={cn("text-lg font-semibold tabular-nums", b.remaining !== null && b.remaining < LOW && "text-destructive")}>{b.remaining === null ? "—" : money(b.remaining)}</span>
-            {(b.source === "estimated" || b.source === "none") && (
-              <Button variant="outline" size="sm" onClick={() => setEditing(b)} aria-label={`Actualizar saldo de ${b.name}`}>
-                <Pencil /> {b.source === "none" ? "Poner saldo" : "Actualizar saldo"}
-              </Button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {editing && <BalanceDialog b={editing} onClose={() => setEditing(null)} />}
     </Card>
   );
 }
 
+/** Dónde se ve el saldo verdadero cuando el proveedor no permite consultarlo */
+const BILLING: Record<string, { label: string; url: string }> = { gemini: { label: "Ver saldo real en Google AI Studio → Billing", url: "https://aistudio.google.com" } };
+
+/** Saldo de una IA con su barra: se vacía a medida que se gasta */
+function BalanceBar({ p }: { p: Provider }) {
+  const { data, error, isFetching, refetch } = useBalances();
+  const [editing, setEditing] = React.useState(false);
+  const b = data?.items.find((x) => x.id === p.id);
+  if (error && !data) return <p className="rounded-lg border p-4 text-13 text-destructive">{(error as Error).message}</p>;
+  if (!b) return <Skeleton className="h-32" />;
+  const known = b.remaining !== null;
+  const left = known && b.amount ? Math.min(Math.max(b.remaining! / b.amount, 0), 1) : 0;
+  const percent = Math.round(left * 100);
+  const low = known && b.remaining! < LOW;
+  const tone = low || left <= 0.1 ? "bg-destructive" : left <= 0.3 ? "bg-warning" : "bg-success";
+  const billing = BILLING[p.id];
+  return (
+    <section className="grid gap-2.5 rounded-lg border bg-muted/30 p-4" aria-label={`Saldo de ${p.name}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <span className="flex flex-wrap items-center gap-2 text-13 text-muted-foreground">
+            <Wallet className="size-4" /> Saldo disponible
+            {b.source === "real" ? <Badge variant="success">Real</Badge> : b.source === "estimated" ? <Badge variant="outline">Estimado</Badge> : null}
+            {low && <Badge variant="danger">{b.remaining! > 0 ? "Saldo bajo" : "Sin saldo"}</Badge>}
+          </span>
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <span className={cn("text-2xl leading-tight font-semibold tracking-tight tabular-nums", low && "text-destructive")}>{known ? money(b.remaining!) : "—"}</span>
+            {known && b.amount !== null && <span className="text-13 text-muted-foreground tabular-nums">de {money(b.amount)}</span>}
+          </span>
+        </div>
+        <Button variant="ghost" size="icon-sm" loading={isFetching} onClick={() => void refetch()} aria-label={`Consultar saldo de ${p.name}`} title={b.source === "estimated" ? "Volver a calcular el saldo" : "Consultar el saldo ahora"}>
+          {!isFetching && <RefreshCw />}
+        </Button>
+      </div>
+      {known ? (
+        <div className="flex items-center gap-3">
+          <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={`Saldo restante de ${p.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+            {/* Si queda algo, siempre se ve aunque sea un poco */}
+            <div className={cn("h-full rounded-full transition-[width]", tone)} style={{ width: `${b.remaining! > 0 ? Math.max(left * 100, 2) : 0}%` }} />
+          </div>
+          <span className="w-10 text-right text-13 font-medium tabular-nums">{left > 0 && percent === 0 ? "<1" : percent === 100 && left < 1 ? ">99" : percent}%</span>
+        </div>
+      ) : (
+        <div className="h-2.5 rounded-full border border-dashed" aria-hidden />
+      )}
+      <p className="text-xs text-muted-foreground tabular-nums">{balanceDetail(b)}</p>
+      {b.unpriced > 0 && <p className="text-xs text-warning">{b.unpriced === 1 ? "1 pregunta no se descontó" : `${b.unpriced} preguntas no se descontaron`} porque su modelo no tiene precio.</p>}
+      {(b.source === "estimated" || b.source === "none") && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button variant="outline" size="sm" onClick={() => setEditing(true)} aria-label={`${b.source === "none" ? "Poner" : "Actualizar"} saldo de ${p.name}`}>
+            <Pencil /> {b.source === "none" ? "Poner saldo" : "Actualizar saldo"}
+          </Button>
+          {billing && (
+            <a href={billing.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-brand underline-offset-2 hover:underline">
+              {billing.label} <ExternalLink className="size-3" />
+            </a>
+          )}
+        </div>
+      )}
+      {editing && <BalanceDialog b={b} onClose={() => setEditing(false)} />}
+    </section>
+  );
+}
+
 function balanceDetail(b: Balance) {
-  if (b.source === "real") return "Consultado en su cuenta. Puede tardar unos minutos en reflejar lo último que gastaste.";
+  if (b.source === "real") return "Consultado en su cuenta; puede tardar unos minutos en reflejar lo último. La barra llena es el saldo más alto visto desde la última recarga.";
   if (b.source === "unavailable") return "No se pudo consultar su cuenta. Revisa la API key o intenta de nuevo.";
   if (b.source === "none") return "Escribe el saldo que ves en la web del proveedor.";
   const when = b.at ? `desde el ${formatDateTime(b.at)}` : `desde el ${b.since!.split("-").reverse().join("/")}`;
@@ -288,6 +330,7 @@ function ProviderCard({ p, activeModel, keyUrl }: { p: Provider; activeModel: st
         </div>
       </CardHeader>
       <CardContent className="grid gap-4">
+        <BalanceBar p={p} />
         {p.custom && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Nombre">

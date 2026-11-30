@@ -1,5 +1,6 @@
 /**
- * AI DreamTeam · control de consumo de Gemini. La API key no permite consultar el saldo de la cuenta,
+ * AI DreamTeam · control de consumo. El saldo de US$ que se carga a mano es solo el de Gemini; DeepSeek se
+ * cuenta aparte, con sus precios oficiales y su saldo real. En Gemini la API key no permite consultar el saldo de la cuenta,
  * así que el portal suma los tokens que Gemini informa en cada respuesta (usageMetadata) y los multiplica
  * por el precio del modelo que respondió. Es una estimación: el saldo real está en Google AI Studio → Billing.
  * Se guarda en el ajuste "ai.usage" (totales por día y las últimas preguntas), sin tablas nuevas.
@@ -7,6 +8,7 @@
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { limaToday } from "../reports/time.js";
+import { deepseekBalance, isDeepseek } from "./config.js";
 
 const KEY = "ai.usage";
 const RECENT = 100;
@@ -27,6 +29,34 @@ export const DEFAULT_PRICES: Price[] = [
   // Cualquier otro modelo (p. ej. Pro nuevos): conviene revisarlo en la página de precios
   { model: "*", input: 2, output: 12 },
 ];
+
+// ── DeepSeek: precios oficiales (api-docs.deepseek.com/quick_start/pricing), US$ por millón fuera de hora pico ──
+
+const DEEPSEEK_PRICES: Record<string, { hit: number; miss: number; output: number }> = {
+  "deepseek-flash": { hit: 0.003, miss: 0.15, output: 0.6 },
+  "deepseek-v4-pro": { hit: 0.022, miss: 0.66, output: 1.98 },
+};
+const deepseekRate = (model: string) => DEEPSEEK_PRICES[model.startsWith("deepseek-v4-pro") ? "deepseek-v4-pro" : "deepseek-flash"]!;
+
+/**
+ * Hora pico (se cobra el doble): 01:00–04:00 y 06:00–10:00 UTC de lunes a viernes, es decir 20:00–23:00 y
+ * 01:00–05:00 en Lima. En feriados de China no hay hora pico; aquí no se descuentan, así que esos días
+ * la estimación puede salir más alta que el cobro real.
+ */
+export function deepseekPeak(at: Date) {
+  const wd = at.getUTCDay();
+  const h = at.getUTCHours();
+  return wd >= 1 && wd <= 5 && ((h >= 1 && h < 4) || (h >= 6 && h < 10));
+}
+
+/** Lo que ya estaba en la caché de DeepSeek (cached) cuesta una fracción de la entrada normal */
+export function deepseekCost(model: string, t: { input: number; output: number; cached: number }, at: Date) {
+  const p = deepseekRate(model);
+  return ((t.cached * p.hit + (t.input - t.cached) * p.miss + t.output * p.output) / 1_000_000) * (deepseekPeak(at) ? 2 : 1);
+}
+
+/** Contador de una pregunta: suma todas las rondas con el modelo */
+export type Meter = { model: string; input: number; output: number; cached: number; cost: number; tools: number };
 
 type Day = { requests: number; input: number; output: number; cost: number };
 const emptyDay = (): Day => ({ requests: 0, input: 0, output: 0, cost: 0 });
@@ -49,6 +79,7 @@ const write = (s: Stored) => prisma.setting.upsert({ where: { key: KEY }, create
 
 export function priceFor(model: string, prices: Price[]) {
   const m = model.replace(/^models\//, "");
+  if (isDeepseek(m)) return { model: "deepseek", input: deepseekRate(m).miss, output: deepseekRate(m).output };
   const match = prices.filter((p) => p.model !== "*" && m.startsWith(p.model)).sort((a, b) => b.model.length - a.model.length)[0];
   return match ?? prices.find((p) => p.model === "*") ?? { model: "*", input: 0, output: 0 };
 }
@@ -83,12 +114,14 @@ export function recordUsage(r: Omit<Recent, "at" | "cost"> & { cost: number }) {
 export async function usageSummary() {
   const s = await read();
   const today = limaToday();
-  const flat = (byModel: Record<string, Day>) =>
-    Object.values(byModel).reduce((a, d) => ({ requests: a.requests + d.requests, input: a.input + d.input, output: a.output + d.output, cost: a.cost + d.cost }), emptyDay());
+  // Los totales y el saldo son de Gemini: DeepSeek es otra cuenta y va aparte
+  const flat = (byModel: Record<string, Day>, deepseek = false) =>
+    Object.entries(byModel).filter(([m]) => isDeepseek(m) === deepseek).map(([, d]) => d).reduce((a, d) => ({ requests: a.requests + d.requests, input: a.input + d.input, output: a.output + d.output, cost: a.cost + d.cost }), emptyDay());
   const days = Object.entries(s.days)
     .filter(([d]) => d >= s.since)
     .sort((a, b) => b[0].localeCompare(a[0]))
-    .map(([day, byModel]) => [day, flat(byModel)] as const);
+    .map(([day, byModel]) => [day, flat(byModel), flat(byModel, true)] as const);
+  const ds = days.reduce((a, [, , d]) => ({ requests: a.requests + d.requests, cost: a.cost + d.cost }), { requests: 0, cost: 0 });
   const sum = days.reduce((a, [, d]) => ({ requests: a.requests + d.requests, input: a.input + d.input, output: a.output + d.output, cost: a.cost + d.cost }), { requests: 0, input: 0, output: 0, cost: 0 });
   const avg = sum.requests ? sum.cost / sum.requests : 0;
   const remaining = Math.max(s.budgetUsd - sum.cost, 0);
@@ -103,7 +136,8 @@ export async function usageSummary() {
     /** Preguntas que alcanzan con el saldo restante al costo promedio */
     questionsLeft: avg ? Math.floor(remaining / avg) : null,
     today: flat(s.days[today] ?? {}),
-    days: days.map(([day, d]) => ({ day, ...d })),
+    days: days.filter(([, d]) => d.requests).map(([day, d]) => ({ day, ...d })),
+    deepseek: { balanceUsd: await deepseekBalance(), spentUsd: ds.cost, requests: ds.requests, avgCostUsd: ds.requests ? ds.cost / ds.requests : 0, peak: deepseekPeak(new Date()) },
     recent: s.recent.filter((r) => r.at.slice(0, 10) >= s.since),
     prices: s.prices,
   };
@@ -132,8 +166,9 @@ export async function updateUsage(raw: unknown) {
       const p = priceFor(model, s.prices);
       return (d.input * p.input + d.output * p.output) / 1_000_000;
     };
-    for (const r of s.recent) r.cost = calc(r.model, r);
-    for (const byModel of Object.values(s.days)) for (const [model, d] of Object.entries(byModel)) d.cost = calc(model, d);
+    // Solo Gemini: el costo de DeepSeek depende de la hora y de la caché de cada pregunta y ya quedó calculado
+    for (const r of s.recent) if (!isDeepseek(r.model)) r.cost = calc(r.model, r);
+    for (const byModel of Object.values(s.days)) for (const [model, d] of Object.entries(byModel)) if (!isDeepseek(model)) d.cost = calc(model, d);
   }
   await write(s);
   return usageSummary();

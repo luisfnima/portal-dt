@@ -77,7 +77,7 @@ connectionsRouter.put("/sica", async (req, res) => {
   res.json(cfg);
 });
 
-// ── AI DreamTeam (Gemini) ──
+// ── AI DreamTeam (Gemini y DeepSeek) ──
 
 connectionsRouter.get("/ia", async (_req, res) => {
   res.json(await publicAiConfig());
@@ -85,11 +85,11 @@ connectionsRouter.get("/ia", async (_req, res) => {
 
 connectionsRouter.put("/ia", async (req, res) => {
   const cfg = await updateAiConfig(req.body);
-  await audit(req, "update", "ai.config", { detail: `Gemini · ${cfg.model}` });
+  await audit(req, "update", "ai.config", { detail: `Inteligencia artificial · ${cfg.model}` });
   res.json(cfg);
 });
 
-/** Prueba la clave y devuelve los modelos disponibles */
+/** Prueba las claves y devuelve los modelos disponibles */
 connectionsRouter.post("/ia/prueba", async (_req, res) => {
   try {
     res.json({ ok: true, models: await listModels() });

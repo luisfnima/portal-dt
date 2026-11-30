@@ -43,7 +43,7 @@ aiRouter.put("/modelo", async (req, res) => {
 
 const chatInput = z.object({
   messages: z
-    .array(z.object({ role: z.enum(["user", "model"]), text: z.string().trim().min(1).max(20_000) }))
+    .array(z.object({ role: z.enum(["user", "model"]), text: z.string().trim().min(1).max(20_000), model: z.string().max(80).optional() }))
     .min(1)
     .max(40)
     .refine((m) => m.at(-1)?.role === "user", "El último mensaje debe ser una pregunta"),
@@ -56,7 +56,7 @@ aiRouter.post("/chat", async (req, res) => {
   res.json(result);
 });
 
-// ── Consumo de Gemini (estimado con los tokens de cada respuesta) ──
+// ── Consumo (tokens de cada respuesta; en DeepSeek, además, su saldo real) ──
 
 aiRouter.get("/consumo", async (_req, res) => {
   res.json(await usageSummary());

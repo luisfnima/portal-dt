@@ -10,17 +10,18 @@ type Model = { id: string; label: string; input: number; output: number; estimat
 
 /** Familia del modelo para agrupar la lista */
 function family(id: string) {
+  if (id.startsWith("deepseek")) return "DeepSeek · sin datos de clientes";
   if (id.endsWith("-latest")) return "Siempre el último";
   if (/flash-lite/.test(id)) return "Flash-Lite · lo más barato";
   if (/flash/.test(id)) return "Flash · rápido y económico";
   if (/pro/.test(id)) return "Pro · análisis más profundo";
   return "Otros";
 }
-const ORDER = ["Siempre el último", "Flash · rápido y económico", "Flash-Lite · lo más barato", "Pro · análisis más profundo", "Otros"];
+const ORDER = ["DeepSeek · sin datos de clientes", "Siempre el último", "Flash · rápido y económico", "Flash-Lite · lo más barato", "Pro · análisis más profundo", "Otros"];
 /** Versión para ordenar de la más nueva a la más antigua (gemini-3.8-flash → 3.8) */
 const version = (id: string) => Number(id.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? 0);
 
-/** El nombre del modelo en la cabecera del chat: al pulsarlo se elige otro */
+/** Gemini y DeepSeek. El nombre del modelo en la cabecera del chat: al pulsarlo se elige otro */
 export function ModelPicker({ current }: { current: string }) {
   const [open, setOpen] = React.useState(false);
   const { run, pending } = useAction();
@@ -48,7 +49,7 @@ export function ModelPicker({ current }: { current: string }) {
         <button
           type="button"
           className="inline-flex h-8 items-center gap-1.5 rounded-full border bg-card px-3 text-xs font-medium shadow-xs hover:bg-muted/60"
-          title="Elegir el modelo de Gemini"
+          title="Elegir el modelo de IA"
         >
           {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Cpu className="size-3.5 text-muted-foreground" />}
           {current}
@@ -70,6 +71,8 @@ export function ModelPicker({ current }: { current: string }) {
                   <span className="text-[11px] text-muted-foreground tabular-nums">
                     {m.id.endsWith("-latest")
                       ? "Precio del modelo al que apunte (se registra el real)"
+                      : m.id.startsWith("deepseek")
+                        ? `US$ ${m.input} entrada · US$ ${m.output} salida (doble de 8 a 11 p. m. y de 1 a 5 a. m.)`
                       : m.estimated
                         ? "Precio sin confirmar · revísalo en el panel de consumo"
                         : `US$ ${m.input} entrada · US$ ${m.output} salida (por millón)`}

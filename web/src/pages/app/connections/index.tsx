@@ -266,13 +266,14 @@ function SicaCard() {
 
 // ── AI DreamTeam (Gemini) ──
 
-type AiConfig = { keySet: boolean; model: string };
+type AiConfig = { keySet: boolean; geminiKeySet: boolean; deepseekKeySet: boolean; model: string };
 
 function AiCard() {
   const { data } = useQuery({ queryKey: ["conexiones", "ia"], queryFn: () => api.get<AiConfig>("/conexiones/ia") });
   const { run, pending } = useAction();
   const test = useAction();
   const [key, setKey] = React.useState("");
+  const [deepseekKey, setDeepseekKey] = React.useState("");
   const [model, setModel] = React.useState<string | null>(null);
   const [models, setModels] = React.useState<{ id: string; label: string }[] | null>(null);
   if (!data) return <Skeleton className="h-64" />;
@@ -283,16 +284,18 @@ function AiCard() {
       <CardHeader>
         <div className="grid gap-1">
           <CardTitle className="flex items-center gap-2">
-            <Sparkles className="size-4" /> AI DreamTeam · Gemini
-            {data.keySet ? <Badge variant="success" dot>Clave cargada</Badge> : <Badge variant="warning" dot>Falta la clave</Badge>}
+            <Sparkles className="size-4" /> AI DreamTeam
+            <Badge variant={data.geminiKeySet ? "success" : "warning"} dot>Gemini</Badge>
+            <Badge variant={data.deepseekKeySet ? "success" : "warning"} dot>DeepSeek</Badge>
           </CardTitle>
           <CardDescription>
-            API key de Google AI Studio para el chat de análisis. Gemini recibe solo los datos que pide para cada pregunta (resúmenes del CRM, SICA, consumo y seguimiento BO).
+            Claves para el chat de análisis. Cada modelo recibe solo los datos que pide para responder. A Gemini le pueden llegar nombres y documentos de clientes (detalle de fichas); a DeepSeek no: el portal los quita antes de enviarlos.
           </CardDescription>
         </div>
       </CardHeader>
       <CardContent className="grid gap-4">
-        <SecretField label="API key de Gemini" isSet={data.keySet} value={key} onChange={setKey} hint="Se crea en aistudio.google.com → Get API key" />
+        <SecretField label="API key de Gemini" isSet={data.geminiKeySet} value={key} onChange={setKey} hint="Se crea en aistudio.google.com → Get API key" />
+        <SecretField label="API key de DeepSeek" isSet={data.deepseekKeySet} value={deepseekKey} onChange={setDeepseekKey} hint="Se crea en platform.deepseek.com → API keys" />
         <Field label="Modelo" hint="Flash: rápido y económico. Pro: análisis más profundo, más lento. Pulsa Probar para ver todos los disponibles.">
           <NativeSelect value={current} onChange={(e) => setModel(e.target.value)} className="w-72">
             {!options.some((o) => o.id === current) && <option value={current}>{current}</option>}
@@ -307,8 +310,11 @@ function AiCard() {
           <Button
             loading={pending}
             onClick={async () => {
-              const ok = await run(() => api.put("/conexiones/ia", { apiKey: key || undefined, model: current }), { success: "Conexión con Gemini guardada", invalidate: [["conexiones", "ia"], ["ai"]] });
-              if (ok) setKey("");
+              const ok = await run(() => api.put("/conexiones/ia", { apiKey: key || undefined, deepseekKey: deepseekKey || undefined, model: current }), { success: "Conexión de IA guardada", invalidate: [["conexiones", "ia"], ["ai"]] });
+              if (ok) {
+                setKey("");
+                setDeepseekKey("");
+              }
             }}
           >
             <Save /> Guardar
@@ -316,12 +322,13 @@ function AiCard() {
           <Button
             variant="outline"
             loading={test.pending}
-            disabled={!data.keySet}
+            disabled={!data.geminiKeySet && !data.deepseekKeySet}
             onClick={async () => {
               const res = await test.run(() => api.post<{ models: { id: string; label: string }[] }>("/conexiones/ia/prueba"));
               if (res) {
                 setModels(res.models);
-                toast.success(`Clave válida · ${res.models.length} modelos disponibles`);
+                const ds = res.models.filter((m) => m.id.startsWith("deepseek")).length;
+                toast.success(`Modelos disponibles: ${res.models.length - ds} de Gemini y ${ds} de DeepSeek`);
               }
             }}
           >
@@ -440,7 +447,7 @@ export function ConnectionsScreen() {
             <HealthCard />
           </div>
         </Section>
-        <Section title="Inteligencia artificial" description="El chat AI DreamTeam (Gestión) analiza los datos del portal con Gemini.">
+        <Section title="Inteligencia artificial" description="El chat AI DreamTeam (Gestión) analiza los datos del portal con Gemini o DeepSeek.">
           <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
             <AiCard />
           </div>

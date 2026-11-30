@@ -5,7 +5,7 @@ Una sola plataforma para los colaboradores de DreamTeam Contact Center, es decir
 - **Panel de colaboradores** (`/app`): quien no es Administrador entra a un inicio sin barra lateral, con un bloque con foto por cada módulo de su rol (la foto se elige en Administración → Módulos). Cada persona ve los módulos de su rol (CRM, Reportes, Campus, Correo, Directorio, Comunicados…), con favoritos, accesos rápidos y buscador `Ctrl K`.
 - **Dashboard de ventas** (módulo del panel): las ventas del CRM (cada ficha es una venta) cruzadas con las llamadas de SICA, en 7 vistas: Hoy, Mes, Calidad de venta, Personas, Eficiencia, Objetivos y Fichas con el audio del contrato.
 - **Centro de Reportes** (módulo del panel): reportes que salen solos por correo (cuenta de Google o el correo del dominio por SMTP), con el contenido, los destinatarios y los horarios que se definen desde la pantalla.
-- **AI DreamTeam** (solo Administrador): chat de análisis con Gemini que consulta, mediante funciones, los mismos cálculos del portal (ventas, SICA, consumo y seguimiento BO).
+- **AI DreamTeam** (solo Administrador): chat de análisis con Gemini o DeepSeek que consulta, mediante funciones, los mismos cálculos del portal (ventas, SICA, consumo y seguimiento BO).
 - **Reportes administrativos** (solo Administrador): Reporte de consumo, el costo telefónico de SICA por campaña y operador, y Seguimiento BO, el flujo de cada venta (llamada de venta, grabación, 2 fides y 2 contras diarias de Backoffice) cruzando el CRM con SICA.
 - **Administración** (`/admin`): módulos, usuarios, roles y permisos, comunicados, auditoría y configuración, cada una protegida por su permiso.
 
@@ -146,7 +146,7 @@ server/   API Express 5 + Prisma (PostgreSQL en local y en producción)
   src/routes/            auth, portal (colaborador), modules, users, roles, announcements, admin, settings, reports
   src/reports/           motor de reportes: definición, CRM, HTML, Excel, Playwright, correo
   src/sales/             Dashboard de ventas: sincronización del CRM, reglas de negocio e indicadores
-  src/ai/                AI DreamTeam: conexión con Gemini, funciones de datos y conversación
+  src/ai/                AI DreamTeam: conexión con Gemini y DeepSeek, funciones de datos y conversación
   src/admin-reports/     Reporte de consumo (descarga de SICA, tarifas y correo) y Seguimiento BO (bo.ts)
   src/worker.ts          worker: reportes, sincronización de SICA y del CRM, monitor
   src/lib/               auth, permisos, IP, auditoría, ajustes, cifrado

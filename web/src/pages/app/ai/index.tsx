@@ -99,7 +99,7 @@ export function AiScreen() {
     setBusy(true);
     try {
       // Al modelo solo van las preguntas y respuestas válidas (no los errores)
-      const history = next.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text }));
+      const history = next.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text, ...(m.model ? { model: m.model } : {}) }));
       const r = await api.post<Reply>("/ai/chat", { messages: history.slice(-20) });
       setMessages([...next, { role: "model", text: r.text, tools: r.tools, usage: r.usage, model: r.model, at: new Date().toISOString() }]);
     } catch (err) {
@@ -131,7 +131,7 @@ export function AiScreen() {
           <p className="truncate text-13 text-muted-foreground">Pregúntale a tus datos: cruza las ventas del CRM, las llamadas de SICA, el dashboard, el consumo telefónico y el seguimiento BO.</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 xl:flex-nowrap">
-          <UsageStrip />
+          <UsageStrip model={status?.model} />
           {status && <ModelPicker current={status.model} />}
           {messages.length > 0 && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setMessages([])}>
@@ -145,9 +145,9 @@ export function AiScreen() {
         {status && !status.keySet ? (
           <div className="grid h-full place-items-center text-center">
             <div className="grid max-w-md gap-2">
-              <p className="font-semibold">Falta conectar Gemini</p>
+              <p className="font-semibold">Falta la API key del modelo elegido</p>
               <p className="text-13 text-muted-foreground">
-                Carga la API key en{" "}
+                Elige otro modelo arriba o carga la API key en{" "}
                 <Link to="/app/m/administrador" className="font-medium text-brand underline-offset-2 hover:underline">
                   Gestión → Administrador
                 </Link>{" "}
@@ -169,12 +169,13 @@ export function AiScreen() {
       </Card>
 
       <form
-        className="relative"
         onSubmit={(e) => {
           e.preventDefault();
           void ask(input);
         }}
       >
+        {/* El botón se ubica respecto del cuadro de texto, no del formulario (que incluye la nota de abajo) */}
+        <div className="relative">
         <textarea
           ref={inputRef}
           value={input}
@@ -195,7 +196,8 @@ export function AiScreen() {
         <Button type="submit" size="icon" disabled={!input.trim() || busy} aria-label="Enviar" className="absolute right-2.5 bottom-2.5 rounded-lg">
           <ArrowUp />
         </Button>
-        <p className="mt-1.5 text-[11px] text-muted-foreground">Las cifras salen de las funciones del portal; la redacción la hace Gemini y puede equivocarse al interpretar. Verifica en el reporte antes de decidir.</p>
+        </div>
+        <p className="mt-1.5 text-[11px] text-muted-foreground">Las cifras salen de las funciones del portal; el análisis lo redacta la IA y puede equivocarse al interpretar o calcular. Verifica en el reporte antes de decidir.{status?.model.startsWith("deepseek") && " A DeepSeek no se le envían datos de clientes desde el portal: no los escribas en la pregunta."}</p>
       </form>
     </div>
   );

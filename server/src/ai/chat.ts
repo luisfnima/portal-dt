@@ -1,13 +1,15 @@
 /**
- * AI DreamTeam · conversación con Gemini usando llamadas a funciones: el modelo pide datos al portal
+ * AI DreamTeam · conversación con Gemini (DeepSeek está en deepseek.ts) usando llamadas a funciones: el modelo pide datos al portal
  * (tools.ts), el portal los calcula y se los devuelve, y el modelo responde con el análisis.
  */
 import { limaToday } from "../reports/time.js";
-import { GEMINI_URL, getAiConfig } from "./config.js";
+import { GEMINI_URL, getAiConfig, isDeepseek } from "./config.js";
+import { runDeepseek } from "./deepseek.js";
 import { campaignList, runTool, toolDeclarations } from "./tools.js";
-import { costOf, recordUsage } from "./usage.js";
+import { costOf, recordUsage, type Meter } from "./usage.js";
 
-export type ChatMessage = { role: "user" | "model"; text: string };
+/** model: qué modelo escribió esa respuesta (para no pasarle a DeepSeek respuestas de otro proveedor) */
+export type ChatMessage = { role: "user" | "model"; text: string; model?: string };
 type Part = { text?: string; thought?: boolean; functionCall?: { id?: string; name: string; args?: Record<string, unknown> }; functionResponse?: unknown; [k: string]: unknown };
 type Content = { role: "user" | "model"; parts: Part[] };
 
@@ -71,17 +73,19 @@ async function callGemini(apiKey: string, model: string, contents: Content[]) {
 export type ChatResult = { text: string; tools: { name: string; args: Record<string, unknown> }[]; model: string; usage: { input: number; output: number; costUsd: number; ms: number } };
 
 /** Pregunta con registro de consumo: cada ronda con Gemini suma tokens, también si la pregunta termina en error */
-export async function chat(history: ChatMessage[]): Promise<ChatResult> {
+export async function chat(history: ChatMessage[], only?: string): Promise<ChatResult> {
   const started = Date.now();
-  const meter = { model: "", input: 0, output: 0, tools: 0 };
+  const meter: Meter = { model: "", input: 0, output: 0, cached: 0, cost: 0, tools: 0 };
+  // Se fija al empezar: si se cambia el modelo en el selector, esta pregunta termina con el que empezó
+  const model = only ?? (await getAiConfig()).model;
   const save = async (error?: string) => {
     if (!meter.input && !meter.output) return { costUsd: 0 };
-    const cost = await costOf(meter.model, meter);
+    const cost = isDeepseek(meter.model) ? meter.cost : await costOf(meter.model, meter);
     await recordUsage({ question: history.at(-1)?.text ?? "", model: meter.model, input: meter.input, output: meter.output, cost, ms: Date.now() - started, tools: meter.tools, ...(error ? { error } : {}) });
     return { costUsd: cost };
   };
   try {
-    const r = await run(history, meter);
+    const r = isDeepseek(model) ? await runDeepseek(history, model, systemPrompt(), MAX_ROUNDS, meter) : await run(history, model, meter);
     const { costUsd } = await save();
     return { ...r, model: meter.model || r.model, usage: { input: meter.input, output: meter.output, costUsd, ms: Date.now() - started } };
   } catch (err) {
@@ -90,8 +94,8 @@ export async function chat(history: ChatMessage[]): Promise<ChatResult> {
   }
 }
 
-async function run(history: ChatMessage[], meter: { model: string; input: number; output: number; tools: number }) {
-  const { apiKey, model } = await getAiConfig();
+async function run(history: ChatMessage[], model: string, meter: Meter) {
+  const { apiKey } = await getAiConfig();
   if (!apiKey) throw new Error("Falta la API key de Gemini: cárgala en Gestión → Administrador → AI DreamTeam.");
   meter.model = model;
   const contents: Content[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));

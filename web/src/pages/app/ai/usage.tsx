@@ -22,6 +22,8 @@ export type Usage = {
   days: { day: string; requests: number; input: number; output: number; cost: number }[];
   recent: { at: string; question: string; model: string; input: number; output: number; cost: number; ms: number; tools: number; error?: string }[];
   prices: { model: string; input: number; output: number }[];
+  /** Otra cuenta: saldo real (no estimado) y gasto contado por el portal */
+  deepseek: { balanceUsd: number | null; spentUsd: number; requests: number; avgCostUsd: number; peak: boolean };
 };
 
 export const USAGE_KEY = ["ai", "consumo"];
@@ -36,11 +38,13 @@ export function useUsage() {
 }
 
 /** Barra compacta de consumo en la cabecera del chat; abre el panel con el detalle */
-export function UsageStrip() {
+export function UsageStrip({ model }: { model?: string }) {
   const { data } = useUsage();
   const [open, setOpen] = React.useState(false);
   if (!data) return null;
   const p = data.budgetUsd ? Math.min(data.spentUsd / data.budgetUsd, 1) : 0;
+  const deepseek = !!model?.startsWith("deepseek");
+  const ds = data.deepseek;
   const tone = p >= 0.9 ? "bg-destructive" : p >= 0.7 ? "bg-warning" : "bg-success";
   return (
     <>
@@ -48,27 +52,33 @@ export function UsageStrip() {
         type="button"
         onClick={() => setOpen(true)}
         className="grid w-80 max-w-full gap-1 rounded-lg border bg-card px-3 py-1.5 text-left shadow-xs hover:bg-muted/50"
-        title="Ver el consumo de Gemini"
+        title="Ver el consumo de IA"
       >
         <span className="flex items-center justify-between gap-3 text-xs">
           <span className="flex items-center gap-1.5 font-medium">
-            <Gauge className="size-3.5" /> Consumo Gemini
+            <Gauge className="size-3.5" /> Consumo {deepseek ? "DeepSeek" : "Gemini"}
           </span>
           <span className="tabular-nums text-muted-foreground">
-            {usd(data.spentUsd)} de {usd(data.budgetUsd)}
+            {deepseek ? (ds.balanceUsd == null ? "saldo no disponible" : `saldo ${usd(ds.balanceUsd)}`) : `${usd(data.spentUsd)} de ${usd(data.budgetUsd)}`}
           </span>
         </span>
-        <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+        <span className={cn("h-1.5", deepseek && "hidden", " overflow-hidden rounded-full bg-muted")}>
           <span className={cn("block h-full rounded-full", tone)} style={{ width: `${Math.max(p * 100, data.spentUsd > 0 ? 1 : 0)}%` }} />
         </span>
         <span className="text-[11px] text-muted-foreground tabular-nums">
-          {int.format(data.requests)} preguntas · quedan {usd(data.remainingUsd)}
-          {data.questionsLeft != null && ` (~${int.format(data.questionsLeft)} preguntas)`}
+          {deepseek ? (
+            `${int.format(ds.requests)} preguntas · gastado ${usd(ds.spentUsd)} · ${ds.peak ? "hora pico (doble)" : "fuera de hora pico"}`
+          ) : (
+            <>
+              {int.format(data.requests)} preguntas · quedan {usd(data.remainingUsd)}
+              {data.questionsLeft != null && ` (~${int.format(data.questionsLeft)} preguntas)`}
+            </>
+          )}
         </span>
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent size="lg">
-          <SheetHeader title="Consumo de Gemini" description="Estimado por el portal con los tokens que Gemini informa en cada respuesta y el precio del modelo." />
+          <SheetHeader title="Consumo de IA" description="El gasto se estima con los tokens que informa cada respuesta y el precio del modelo. El saldo de DeepSeek es el real de la cuenta." />
           <SheetBody>
             {/* El grid va dentro: si el cuerpo con scroll fuera el grid, las tarjetas se encogerían en vez de desplazarse */}
             <div className="grid gap-6">
@@ -97,6 +107,14 @@ function UsageDetail({ data }: { data: Usage }) {
 
   return (
     <>
+      <p className="-mb-3 text-sm font-semibold">DeepSeek</p>
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
+        {tile("Saldo real", data.deepseek.balanceUsd == null ? "—" : usd(data.deepseek.balanceUsd), "de la cuenta · puede tardar en actualizarse")}
+        {tile("Gastado aquí", usd(data.deepseek.spentUsd), `estimado desde ${fDay(data.since)}`)}
+        {tile("Preguntas", int.format(data.deepseek.requests))}
+        {tile("Costo por pregunta", usd(data.deepseek.avgCostUsd), data.deepseek.peak ? "ahora: hora pico (doble)" : "ahora: fuera de hora pico")}
+      </div>
+      <p className="-mb-3 text-sm font-semibold">Gemini</p>
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
         {tile("Gastado", usd(data.spentUsd), `${pctUsed}% del saldo · desde ${fDay(data.since)}`)}
         {tile("Saldo estimado", usd(data.remainingUsd), `de ${usd(data.budgetUsd)} cargados`, data.remainingUsd < data.budgetUsd * 0.1 ? "text-destructive" : undefined)}
@@ -152,7 +170,7 @@ function UsageDetail({ data }: { data: Usage }) {
 
       {data.days.length > 0 && (
         <Card className="overflow-hidden">
-          <div className="border-b px-4 py-2.5 text-sm font-semibold">Por día</div>
+          <div className="border-b px-4 py-2.5 text-sm font-semibold">Gemini por día</div>
           <table className="w-full text-xs">
             <tbody className="tabular-nums">
               {data.days.map((d) => (
@@ -169,7 +187,7 @@ function UsageDetail({ data }: { data: Usage }) {
       )}
 
       <Card className="grid gap-4 p-4">
-        <p className="text-sm font-semibold">Saldo y precios</p>
+        <p className="text-sm font-semibold">Saldo y precios de Gemini</p>
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Saldo cargado (US$)">
             <Input value={budget} onChange={(e) => setBudget(e.target.value)} inputMode="decimal" className="w-32" />

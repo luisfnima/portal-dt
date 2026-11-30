@@ -1,12 +1,13 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, CheckCircle2, Database, ExternalLink, KeyRound, Mail, PhoneCall, Save, Send, Sparkles } from "lucide-react";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
 import { useAuth } from "@/providers/auth";
 import { Button } from "@/components/ui/button";
-import { Field, Input, NativeSelect } from "@/components/ui/form";
+import { Field, Input } from "@/components/ui/form";
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Skeleton } from "@/components/ui/misc";
 import { PageHeader } from "@/components/page";
 import { cn, timeAgo } from "@/lib/utils";
@@ -264,82 +265,6 @@ function SicaCard() {
   );
 }
 
-// ── AI DreamTeam (Gemini) ──
-
-type AiConfig = { keySet: boolean; geminiKeySet: boolean; deepseekKeySet: boolean; model: string };
-
-function AiCard() {
-  const { data } = useQuery({ queryKey: ["conexiones", "ia"], queryFn: () => api.get<AiConfig>("/conexiones/ia") });
-  const { run, pending } = useAction();
-  const test = useAction();
-  const [key, setKey] = React.useState("");
-  const [deepseekKey, setDeepseekKey] = React.useState("");
-  const [model, setModel] = React.useState<string | null>(null);
-  const [models, setModels] = React.useState<{ id: string; label: string }[] | null>(null);
-  if (!data) return <Skeleton className="h-64" />;
-  const current = model ?? data.model;
-  const options = models ?? [{ id: data.model, label: data.model }];
-  return (
-    <Card>
-      <CardHeader>
-        <div className="grid gap-1">
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles className="size-4" /> AI DreamTeam
-            <Badge variant={data.geminiKeySet ? "success" : "warning"} dot>Gemini</Badge>
-            <Badge variant={data.deepseekKeySet ? "success" : "warning"} dot>DeepSeek</Badge>
-          </CardTitle>
-          <CardDescription>
-            Claves para el chat de análisis. Cada modelo recibe solo los datos que pide para responder. A Gemini le pueden llegar nombres y documentos de clientes (detalle de fichas); a DeepSeek no: el portal los quita antes de enviarlos.
-          </CardDescription>
-        </div>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <SecretField label="API key de Gemini" isSet={data.geminiKeySet} value={key} onChange={setKey} hint="Se crea en aistudio.google.com → Get API key" />
-        <SecretField label="API key de DeepSeek" isSet={data.deepseekKeySet} value={deepseekKey} onChange={setDeepseekKey} hint="Se crea en platform.deepseek.com → API keys" />
-        <Field label="Modelo" hint="Flash: rápido y económico. Pro: análisis más profundo, más lento. Pulsa Probar para ver todos los disponibles.">
-          <NativeSelect value={current} onChange={(e) => setModel(e.target.value)} className="w-72">
-            {!options.some((o) => o.id === current) && <option value={current}>{current}</option>}
-            {options.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.id}
-              </option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            loading={pending}
-            onClick={async () => {
-              const ok = await run(() => api.put("/conexiones/ia", { apiKey: key || undefined, deepseekKey: deepseekKey || undefined, model: current }), { success: "Conexión de IA guardada", invalidate: [["conexiones", "ia"], ["ai"]] });
-              if (ok) {
-                setKey("");
-                setDeepseekKey("");
-              }
-            }}
-          >
-            <Save /> Guardar
-          </Button>
-          <Button
-            variant="outline"
-            loading={test.pending}
-            disabled={!data.geminiKeySet && !data.deepseekKeySet}
-            onClick={async () => {
-              const res = await test.run(() => api.post<{ models: { id: string; label: string }[] }>("/conexiones/ia/prueba"));
-              if (res) {
-                setModels(res.models);
-                const ds = res.models.filter((m) => m.id.startsWith("deepseek")).length;
-                toast.success(`Modelos disponibles: ${res.models.length - ds} de Gemini y ${ds} de DeepSeek`);
-              }
-            }}
-          >
-            <CheckCircle2 /> Probar
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 // ── Monitor ──
 
 type Health = {
@@ -426,6 +351,7 @@ function Section({ title, description, children }: { title: string; description:
 
 /** Módulo Administrador: todas las API keys y conexiones del sistema en un solo lugar */
 export function ConnectionsScreen() {
+  const { can } = useAuth();
   const { data } = useQuery({ queryKey: ["conexiones", "integraciones"], queryFn: () => api.get<Integrations>("/conexiones/integraciones") });
   return (
     <>
@@ -447,10 +373,16 @@ export function ConnectionsScreen() {
             <HealthCard />
           </div>
         </Section>
-        <Section title="Inteligencia artificial" description="El chat AI DreamTeam (Gestión) analiza los datos del portal con Gemini o DeepSeek.">
-          <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
-            <AiCard />
-          </div>
+        <Section title="Inteligencia artificial" description="El chat AI DreamTeam (Gestión) analiza los datos del portal con la IA que elijas.">
+          {can("settings.manage") ? (
+            <Button variant="outline" className="w-fit" asChild>
+              <Link to="/admin/ia">
+                <Sparkles /> Configurar en Administración → Inteligencia artificial
+              </Link>
+            </Button>
+          ) : (
+            <p className="text-13 text-muted-foreground">Las configura el Administrador del portal.</p>
+          )}
         </Section>
       </div>
     </>

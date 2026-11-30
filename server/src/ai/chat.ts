@@ -1,15 +1,17 @@
 /**
- * AI DreamTeam · conversación con Gemini (DeepSeek está en deepseek.ts) usando llamadas a funciones: el modelo pide datos al portal
+ * AI DreamTeam · responde una pregunta con el proveedor elegido (Gemini aquí; los demás en openai.ts y
+ * anthropic.ts) usando llamadas a funciones: el modelo pide datos al portal
  * (tools.ts), el portal los calcula y se los devuelve, y el modelo responde con el análisis.
  */
 import { limaToday } from "../reports/time.js";
-import { GEMINI_URL, getAiConfig, isDeepseek } from "./config.js";
-import { runDeepseek } from "./deepseek.js";
-import { campaignList, runTool, toolDeclarations } from "./tools.js";
-import { costOf, recordUsage, type Meter } from "./usage.js";
+import { badRequest } from "../lib/http.js";
+import { runAnthropic } from "./anthropic.js";
+import { runOpenai } from "./openai.js";
+import { EMPTY_ANSWER, PRIVACY_RULE, TOO_MANY_STEPS, runToolFor, visibleHistory, type Answer, type Job, type Turn } from "./privacy.js";
+import { GEMINI_URL, activeModel, keyOf } from "./providers.js";
+import { campaignList, toolDeclarations } from "./tools.js";
+import { costOf, recordUsage, usageKey, type Meter } from "./usage.js";
 
-/** model: qué modelo escribió esa respuesta (para no pasarle a DeepSeek respuestas de otro proveedor) */
-export type ChatMessage = { role: "user" | "model"; text: string; model?: string };
 type Part = { text?: string; thought?: boolean; functionCall?: { id?: string; name: string; args?: Record<string, unknown> }; functionResponse?: unknown; [k: string]: unknown };
 type Content = { role: "user" | "model"; parts: Part[] };
 
@@ -38,12 +40,12 @@ CÓMO TRABAJAR:
 - Si un dato no existe o una función devuelve error, dilo y propone cómo obtenerlo. No especules sobre datos que no consultaste.`;
 }
 
-async function callGemini(apiKey: string, model: string, contents: Content[]) {
+async function callGemini(apiKey: string, model: string, system: string, contents: Content[]) {
   const res = await fetch(`${GEMINI_URL}/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemPrompt() }] },
+      systemInstruction: { parts: [{ text: system }] },
       contents,
       tools: [{ functionDeclarations: toolDeclarations }],
       generationConfig: { temperature: 0.3 },
@@ -59,7 +61,7 @@ async function callGemini(apiKey: string, model: string, contents: Content[]) {
       /* texto plano */
     }
     if (res.status === 429) throw new Error("Se alcanzó el límite de uso de Gemini. Espera un minuto y vuelve a intentar.");
-    if (res.status === 400 && /api key/i.test(msg)) throw new Error("Google rechazó la API key de Gemini: cárgala de nuevo en Gestión → Administrador.");
+    if (res.status === 400 && /api key/i.test(msg)) throw new Error("Google rechazó la API key de Gemini: cárgala de nuevo en Administración → Inteligencia artificial.");
     if (res.status === 403) throw new Error("La API key de Gemini no tiene permiso para este modelo.");
     throw new Error(`Gemini respondió HTTP ${res.status}: ${msg}`);
   }
@@ -70,39 +72,70 @@ async function callGemini(apiKey: string, model: string, contents: Content[]) {
   };
 }
 
-export type ChatResult = { text: string; tools: { name: string; args: Record<string, unknown> }[]; model: string; usage: { input: number; output: number; costUsd: number; ms: number } };
+export type ChatResult = Answer & {
+  provider: string;
+  model: string;
+  /** Se respondió sin acceso a datos de clientes */
+  safe: boolean;
+  /** costUsd null = el modelo no tiene precio configurado */
+  usage: { input: number; output: number; costUsd: number | null; ms: number };
+};
 
-/** Pregunta con registro de consumo: cada ronda con Gemini suma tokens, también si la pregunta termina en error */
-export async function chat(history: ChatMessage[], only?: string): Promise<ChatResult> {
+/** Responde con registro de consumo: cada ronda suma tokens, también si la pregunta termina en error */
+export async function chat(history: Turn[]): Promise<ChatResult> {
   const started = Date.now();
-  const meter: Meter = { model: "", input: 0, output: 0, cached: 0, cost: 0, tools: 0 };
   // Se fija al empezar: si se cambia el modelo en el selector, esta pregunta termina con el que empezó
-  const model = only ?? (await getAiConfig()).model;
-  const save = async (error?: string) => {
-    if (!meter.input && !meter.output) return { costUsd: 0 };
-    const cost = isDeepseek(meter.model) ? meter.cost : await costOf(meter.model, meter);
-    await recordUsage({ question: history.at(-1)?.text ?? "", model: meter.model, input: meter.input, output: meter.output, cost, ms: Date.now() - started, tools: meter.tools, ...(error ? { error } : {}) });
-    return { costUsd: cost };
+  const active = await activeModel();
+  const apiKey = active && keyOf(active.provider);
+  if (!active || !apiKey) throw badRequest("El modelo elegido no está disponible: elige otro arriba o revisa Administración → Inteligencia artificial.");
+  const { provider, model } = active;
+  const meter: Meter = { model, input: 0, output: 0, cost: 0, tools: 0 };
+  const job: Job = {
+    history: visibleHistory(history, provider.shareClientData),
+    model,
+    apiKey,
+    baseUrl: provider.baseUrl,
+    providerId: provider.id,
+    providerName: provider.name,
+    shareClientData: provider.shareClientData,
+    system: systemPrompt() + (provider.shareClientData ? "" : PRIVACY_RULE),
+    maxRounds: MAX_ROUNDS,
   };
+  const save = async (error?: string) => {
+    if (!meter.input && !meter.output) return 0;
+    const cost = await costOf(provider.id, meter);
+    await recordUsage({
+      question: history.at(-1)?.text ?? "",
+      model: usageKey(provider.id, meter.model),
+      input: meter.input,
+      output: meter.output,
+      cost: cost ?? 0,
+      ms: Date.now() - started,
+      tools: meter.tools,
+      ...(cost === null ? { unpriced: true } : {}),
+      ...(error ? { error } : {}),
+    });
+    return cost;
+  };
+  let answer: Answer;
   try {
-    const r = isDeepseek(model) ? await runDeepseek(history, model, systemPrompt(), MAX_ROUNDS, meter) : await run(history, model, meter);
-    const { costUsd } = await save();
-    return { ...r, model: meter.model || r.model, usage: { input: meter.input, output: meter.output, costUsd, ms: Date.now() - started } };
+    answer = await (provider.kind === "gemini" ? runGemini(job, meter) : provider.kind === "anthropic" ? runAnthropic(job, meter) : runOpenai(job, meter));
   } catch (err) {
-    await save((err as Error).message);
-    throw err;
+    const message = (err as Error).name === "TimeoutError" ? `${provider.name} tardó demasiado en responder. Prueba con una pregunta más acotada.` : (err as Error).message;
+    await save(message);
+    // Como error de la solicitud: así el chat muestra la causa y no "Error interno del servidor"
+    throw badRequest(message);
   }
+  const costUsd = await save();
+  return { ...answer, provider: provider.id, model: meter.model, safe: !provider.shareClientData, usage: { input: meter.input, output: meter.output, costUsd, ms: Date.now() - started } };
 }
 
-async function run(history: ChatMessage[], model: string, meter: Meter) {
-  const { apiKey } = await getAiConfig();
-  if (!apiKey) throw new Error("Falta la API key de Gemini: cárgala en Gestión → Administrador → AI DreamTeam.");
-  meter.model = model;
-  const contents: Content[] = history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
-  const used: { name: string; args: Record<string, unknown> }[] = [];
+async function runGemini(job: Job, meter: Meter): Promise<Answer> {
+  const contents: Content[] = job.history.map((m) => ({ role: m.role, parts: [{ text: m.text }] }));
+  const used: Answer["tools"] = [];
 
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    const json = await callGemini(apiKey, model, contents);
+  for (let round = 0; round < job.maxRounds; round++) {
+    const json = await callGemini(job.apiKey, job.model, job.system, contents);
     const u = json.usageMetadata ?? {};
     meter.input += (u.promptTokenCount ?? 0) + (u.toolUsePromptTokenCount ?? 0);
     // El razonamiento interno se cobra como salida
@@ -123,17 +156,17 @@ async function run(history: ChatMessage[], model: string, meter: Meter) {
         .map((p) => p.text)
         .join("")
         .trim();
-      return { text: text || "No obtuve una respuesta. Intenta preguntar de otra forma.", tools: used, model };
+      return { text: text || EMPTY_ANSWER, tools: used };
     }
     const responses: Part[] = [];
     for (const p of calls) {
       const fc = p.functionCall!;
       used.push({ name: fc.name, args: fc.args ?? {} });
       meter.tools++;
-      const result = await runTool(fc.name, fc.args ?? {});
+      const result = await runToolFor(job.shareClientData, fc.name, fc.args ?? {});
       responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response: { result } } });
     }
     contents.push({ role: "user", parts: responses });
   }
-  return { text: "La consulta necesitó demasiados pasos. Prueba con una pregunta más acotada (un mes o una campaña).", tools: used, model };
+  return { text: TOO_MANY_STEPS, tools: used };
 }

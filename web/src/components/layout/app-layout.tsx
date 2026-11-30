@@ -13,6 +13,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserCog,
   X,
   type LucideIcon,
@@ -41,6 +42,7 @@ export const ADMIN_ITEMS: AdminItem[] = [
   { to: "/admin/roles", label: "Roles y accesos", icon: ShieldCheck, permission: "roles.manage" },
   { to: "/admin/modulos", label: "Módulos", icon: LayoutGrid, permission: "modules.manage" },
   { to: "/admin/comunicados", label: "Publicar comunicados", icon: Megaphone, permission: "announcements.manage" },
+  { to: "/admin/ia", label: "Inteligencia artificial", icon: Sparkles, permission: "settings.manage" },
   { to: "/admin/configuracion", label: "Configuración", icon: Settings, permission: "settings.manage" },
   { to: "/admin/auditoria", label: "Auditoría", icon: FileClock, permission: "audit.view" },
 ];
@@ -53,6 +55,7 @@ const CRUMBS: Record<string, string> = {
   roles: "Roles y accesos",
   comunicados: "Publicar comunicados",
   auditoria: "Auditoría",
+  ia: "Inteligencia artificial",
   configuracion: "Configuración",
 };
 

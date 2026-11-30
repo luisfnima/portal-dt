@@ -20,7 +20,9 @@ export type Usage = {
   questionsLeft: number | null;
   today: { requests: number; input: number; output: number; cost: number };
   days: { day: string; requests: number; input: number; output: number; cost: number }[];
-  recent: { at: string; question: string; model: string; input: number; output: number; cost: number; ms: number; tools: number; error?: string }[];
+  recent: { at: string; question: string; model: string; input: number; output: number; cost: number; ms: number; tools: number; error?: string; unpriced?: boolean }[];
+  /** Las demás IA: gasto estimado con el precio que se puso a cada modelo (unpriced = preguntas sin precio) */
+  others: { id: string; name: string; requests: number; spentUsd: number; unpriced: number }[];
   prices: { model: string; input: number; output: number }[];
   /** Otra cuenta: saldo real (no estimado) y gasto contado por el portal */
   deepseek: { balanceUsd: number | null; spentUsd: number; requests: number; avgCostUsd: number; peak: boolean };
@@ -38,13 +40,15 @@ export function useUsage() {
 }
 
 /** Barra compacta de consumo en la cabecera del chat; abre el panel con el detalle */
-export function UsageStrip({ model }: { model?: string }) {
+export function UsageStrip({ provider, providerName }: { provider?: string | null; providerName?: string | null }) {
   const { data } = useUsage();
   const [open, setOpen] = React.useState(false);
   if (!data) return null;
   const p = data.budgetUsd ? Math.min(data.spentUsd / data.budgetUsd, 1) : 0;
-  const deepseek = !!model?.startsWith("deepseek");
+  const deepseek = provider === "deepseek";
   const ds = data.deepseek;
+  // Ni Gemini ni DeepSeek: no hay saldo que mostrar, solo lo gastado
+  const other = provider && provider !== "gemini" && !deepseek ? (data.others.find((o) => o.id === provider) ?? { requests: 0, spentUsd: 0, unpriced: 0 }) : null;
   const tone = p >= 0.9 ? "bg-destructive" : p >= 0.7 ? "bg-warning" : "bg-success";
   return (
     <>
@@ -55,18 +59,20 @@ export function UsageStrip({ model }: { model?: string }) {
         title="Ver el consumo de IA"
       >
         <span className="flex items-center justify-between gap-3 text-xs">
-          <span className="flex items-center gap-1.5 font-medium">
-            <Gauge className="size-3.5" /> Consumo {deepseek ? "DeepSeek" : "Gemini"}
+          <span className="flex min-w-0 items-center gap-1.5 font-medium">
+            <Gauge className="size-3.5 shrink-0" /> <span className="truncate">Consumo {other ? (providerName ?? provider) : deepseek ? "DeepSeek" : "Gemini"}</span>
           </span>
-          <span className="tabular-nums text-muted-foreground">
-            {deepseek ? (ds.balanceUsd == null ? "saldo no disponible" : `saldo ${usd(ds.balanceUsd)}`) : `${usd(data.spentUsd)} de ${usd(data.budgetUsd)}`}
+          <span className="shrink-0 tabular-nums text-muted-foreground">
+            {other ? usd(other.spentUsd) : deepseek ? (ds.balanceUsd == null ? "saldo no disponible" : `saldo ${usd(ds.balanceUsd)}`) : `${usd(data.spentUsd)} de ${usd(data.budgetUsd)}`}
           </span>
         </span>
-        <span className={cn("h-1.5", deepseek && "hidden", " overflow-hidden rounded-full bg-muted")}>
+        <span className={cn("h-1.5", (deepseek || other) && "hidden", " overflow-hidden rounded-full bg-muted")}>
           <span className={cn("block h-full rounded-full", tone)} style={{ width: `${Math.max(p * 100, data.spentUsd > 0 ? 1 : 0)}%` }} />
         </span>
         <span className="text-[11px] text-muted-foreground tabular-nums">
-          {deepseek ? (
+          {other ? (
+            `${int.format(other.requests)} preguntas${other.unpriced ? ` · ${int.format(other.unpriced)} sin precio` : ""} · saldo en la web del proveedor`
+          ) : deepseek ? (
             `${int.format(ds.requests)} preguntas · gastado ${usd(ds.spentUsd)} · ${ds.peak ? "hora pico (doble)" : "fuera de hora pico"}`
           ) : (
             <>
@@ -114,6 +120,23 @@ function UsageDetail({ data }: { data: Usage }) {
         {tile("Preguntas", int.format(data.deepseek.requests))}
         {tile("Costo por pregunta", usd(data.deepseek.avgCostUsd), data.deepseek.peak ? "ahora: hora pico (doble)" : "ahora: fuera de hora pico")}
       </div>
+      {data.others.length > 0 && (
+        <Card className="overflow-hidden">
+          <div className="border-b px-4 py-2.5 text-sm font-semibold">Otras IA</div>
+          <table className="w-full text-xs">
+            <tbody className="tabular-nums">
+              {data.others.map((o) => (
+                <tr key={o.id} className="border-t first:border-0">
+                  <td className="px-4 py-1.5">{o.name}</td>
+                  <td className="px-3 py-1.5 text-right">{int.format(o.requests)} preguntas</td>
+                  <td className="px-3 py-1.5 text-right text-muted-foreground">{o.unpriced > 0 && `${int.format(o.unpriced)} sin precio`}</td>
+                  <td className="px-4 py-1.5 text-right font-medium">{usd(o.spentUsd)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
       <p className="-mb-3 text-sm font-semibold">Gemini</p>
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
         {tile("Gastado", usd(data.spentUsd), `${pctUsed}% del saldo · desde ${fDay(data.since)}`)}
@@ -152,7 +175,7 @@ function UsageDetail({ data }: { data: Usage }) {
                   </td>
                   <td className="px-3 py-1.5 text-right">{int.format(r.input)}</td>
                   <td className="px-3 py-1.5 text-right">{int.format(r.output)}</td>
-                  <td className="px-3 py-1.5 text-right font-medium whitespace-nowrap">{usd(r.cost)}</td>
+                  <td className="px-3 py-1.5 text-right font-medium whitespace-nowrap">{r.unpriced ? "sin precio" : usd(r.cost)}</td>
                   <td className="px-3 py-1.5 text-right">{Math.round(r.ms / 1000)} s</td>
                 </tr>
               ))}

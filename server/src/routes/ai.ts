@@ -6,8 +6,8 @@ import { ADMIN_ROLE_KEY } from "../lib/permissions.js";
 import { requireModule } from "../lib/module-access.js";
 import { audit } from "../lib/audit.js";
 import { chat } from "../ai/chat.js";
-import { listModels, publicAiConfig, updateAiConfig } from "../ai/config.js";
-import { priceFor, updateUsage, usageSummary } from "../ai/usage.js";
+import { chatModels, chatStatus, selectModel } from "../ai/providers.js";
+import { priceOf, updateUsage, usageSummary } from "../ai/usage.js";
 
 /** AI DreamTeam: chat de análisis de datos. Solo el Administrador y con el módulo activo. */
 export const aiRouter = Router();
@@ -19,31 +19,24 @@ aiRouter.use((req, _res, next) => {
 });
 
 aiRouter.get("/estado", async (_req, res) => {
-  res.json(await publicAiConfig());
+  res.json(await chatStatus());
 });
 
-/** Modelos disponibles para la clave, con el precio que usa el panel de consumo */
+/** Proveedores activos con los modelos que habilitó el Administrador y su precio */
 aiRouter.get("/modelos", async (_req, res) => {
-  const [models, usage, cfg] = await Promise.all([listModels(), usageSummary(), publicAiConfig()]);
-  res.json({
-    current: cfg.model,
-    models: models.map((m) => {
-      const p = priceFor(m.id, usage.prices);
-      return { ...m, input: p.input, output: p.output, estimated: p.model === "*" };
-    }),
-  });
+  const providers = await chatModels();
+  res.json(await Promise.all(providers.map(async (p) => ({ ...p, models: await Promise.all(p.models.map(async (m) => ({ ...m, price: await priceOf(p.id, m.id) }))) }))));
 });
 
 aiRouter.put("/modelo", async (req, res) => {
-  const { model } = z.object({ model: z.string().trim().regex(/^[a-z0-9.-]+$/, "Modelo inválido") }).parse(req.body);
-  const cfg = await updateAiConfig({ model });
-  await audit(req, "update", "ai.config", { detail: `Modelo ${model}` });
-  res.json(cfg);
+  const status = await selectModel(req.body);
+  await audit(req, "update", "ai.config", { detail: `Modelo ${status.providerName} · ${status.model}` });
+  res.json(status);
 });
 
 const chatInput = z.object({
   messages: z
-    .array(z.object({ role: z.enum(["user", "model"]), text: z.string().trim().min(1).max(20_000), model: z.string().max(80).optional() }))
+    .array(z.object({ role: z.enum(["user", "model"]), text: z.string().trim().min(1).max(20_000), safe: z.boolean().optional() }))
     .min(1)
     .max(40)
     .refine((m) => m.at(-1)?.role === "user", "El último mensaje debe ser una pregunta"),

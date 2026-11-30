@@ -21,6 +21,7 @@ const UsersPage = lazyPage(() => import("@/pages/admin/users"), "UsersPage");
 const RolesPage = lazyPage(() => import("@/pages/admin/roles"), "RolesPage");
 const AnnouncementsAdminPage = lazyPage(() => import("@/pages/admin/announcements"), "AnnouncementsAdminPage");
 const AuditPage = lazyPage(() => import("@/pages/admin/audit"), "AuditPage");
+const AiProvidersPage = lazyPage(() => import("@/pages/admin/ai"), "AiProvidersPage");
 const SettingsPage = lazyPage(() => import("@/pages/admin/settings"), "SettingsPage");
 
 /** Tras actualizar el portal, una pestaña abierta puede pedir archivos que ya no existen: se recarga (como mucho una vez por minuto) */
@@ -76,6 +77,7 @@ function AppRoutes() {
         <Route path="/admin/roles" element={<PermissionGate permission="roles.manage"><RolesPage /></PermissionGate>} />
         <Route path="/admin/comunicados" element={<PermissionGate permission="announcements.manage"><AnnouncementsAdminPage /></PermissionGate>} />
         <Route path="/admin/auditoria" element={<PermissionGate permission="audit.view"><AuditPage /></PermissionGate>} />
+        <Route path="/admin/ia" element={<PermissionGate permission="settings.manage"><AiProvidersPage /></PermissionGate>} />
         <Route path="/admin/configuracion" element={<PermissionGate permission="settings.manage"><SettingsPage /></PermissionGate>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

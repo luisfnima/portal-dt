@@ -8,12 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/misc";
 import { Markdown } from "./markdown";
 import { USAGE_KEY, UsageStrip, usd } from "./usage";
-import { ModelPicker } from "./model-picker";
+import { ModelPicker, type AiStatus } from "./model-picker";
 
 type Tool = { name: string; args: Record<string, unknown> };
-type Cost = { input: number; output: number; costUsd: number; ms: number };
-type Msg = { role: "user" | "model"; text: string; tools?: Tool[]; error?: boolean; at: string; usage?: Cost; model?: string };
-type Reply = { text: string; tools: Tool[]; model: string; usage: Cost };
+type Cost = { input: number; output: number; costUsd: number | null; ms: number };
+type Msg = { role: "user" | "model"; text: string; tools?: Tool[]; error?: boolean; at: string; usage?: Cost; model?: string; safe?: boolean };
+type Reply = { text: string; tools: Tool[]; model: string; safe: boolean; usage: Cost };
 
 const STORAGE = "ai-dreamteam.chat";
 
@@ -74,7 +74,7 @@ function save(m: Msg[]) {
 }
 
 export function AiScreen() {
-  const { data: status } = useQuery({ queryKey: ["ai", "estado"], queryFn: () => api.get<{ keySet: boolean; model: string }>("/ai/estado") });
+  const { data: status } = useQuery({ queryKey: ["ai", "estado"], queryFn: () => api.get<AiStatus>("/ai/estado") });
   const [messages, setMessages] = React.useState<Msg[]>(load);
   const [input, setInput] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -99,9 +99,9 @@ export function AiScreen() {
     setBusy(true);
     try {
       // Al modelo solo van las preguntas y respuestas válidas (no los errores)
-      const history = next.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text, ...(m.model ? { model: m.model } : {}) }));
+      const history = next.filter((m) => !m.error).map((m) => ({ role: m.role, text: m.text, ...(m.safe ? { safe: true } : {}) }));
       const r = await api.post<Reply>("/ai/chat", { messages: history.slice(-20) });
-      setMessages([...next, { role: "model", text: r.text, tools: r.tools, usage: r.usage, model: r.model, at: new Date().toISOString() }]);
+      setMessages([...next, { role: "model", text: r.text, tools: r.tools, usage: r.usage, model: r.model, safe: r.safe, at: new Date().toISOString() }]);
     } catch (err) {
       setMessages([...next, { role: "model", text: (err as Error).message, error: true, at: new Date().toISOString() }]);
     } finally {
@@ -131,8 +131,8 @@ export function AiScreen() {
           <p className="truncate text-13 text-muted-foreground">Pregúntale a tus datos: cruza las ventas del CRM, las llamadas de SICA, el dashboard, el consumo telefónico y el seguimiento BO.</p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 xl:flex-nowrap">
-          <UsageStrip model={status?.model} />
-          {status && <ModelPicker current={status.model} />}
+          <UsageStrip provider={status?.provider} providerName={status?.providerName} />
+          {status && <ModelPicker status={status} />}
           {messages.length > 0 && (
             <Button variant="outline" size="sm" disabled={busy} onClick={() => setMessages([])}>
               <MessageSquarePlus /> Nueva conversación
@@ -142,16 +142,16 @@ export function AiScreen() {
       </div>
 
       <Card className="min-h-0 overflow-y-auto p-4 sm:p-6">
-        {status && !status.keySet ? (
+        {status && !status.ready ? (
           <div className="grid h-full place-items-center text-center">
             <div className="grid max-w-md gap-2">
-              <p className="font-semibold">Falta la API key del modelo elegido</p>
+              <p className="font-semibold">{status.available ? "Elige un modelo" : "Falta configurar una IA"}</p>
               <p className="text-13 text-muted-foreground">
-                Elige otro modelo arriba o carga la API key en{" "}
-                <Link to="/app/m/administrador" className="font-medium text-brand underline-offset-2 hover:underline">
-                  Gestión → Administrador
-                </Link>{" "}
-                (sección Inteligencia artificial).
+                {status.available ? "El modelo que estaba en uso ya no está disponible. Elige otro arriba o revisa" : "Agrega la API de una IA en"}{" "}
+                <Link to="/admin/ia" className="font-medium text-brand underline-offset-2 hover:underline">
+                  Administración → Inteligencia artificial
+                </Link>
+                .
               </p>
             </div>
           </div>
@@ -188,7 +188,7 @@ export function AiScreen() {
           }}
           rows={2}
           maxLength={4000}
-          disabled={status && !status.keySet}
+          disabled={!!status && !status.ready}
           placeholder="Escribe tu pregunta… (Enter para enviar, Shift+Enter para nueva línea)"
           aria-label="Pregunta para AI DreamTeam"
           className="block w-full resize-none rounded-xl border bg-card px-4 py-3 pr-14 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
@@ -197,7 +197,7 @@ export function AiScreen() {
           <ArrowUp />
         </Button>
         </div>
-        <p className="mt-1.5 text-[11px] text-muted-foreground">Las cifras salen de las funciones del portal; el análisis lo redacta la IA y puede equivocarse al interpretar o calcular. Verifica en el reporte antes de decidir.{status?.model.startsWith("deepseek") && " A DeepSeek no se le envían datos de clientes desde el portal: no los escribas en la pregunta."}</p>
+        <p className="mt-1.5 text-[11px] text-muted-foreground">Las cifras salen de las funciones del portal; el análisis lo redacta la IA y puede equivocarse al interpretar o calcular. Verifica en el reporte antes de decidir.{status?.ready && (status.shareClientData ? ` ${status.providerName} puede recibir datos de clientes.` : ` El portal no le envía datos de clientes a ${status.providerName}: no los escribas en la pregunta.`)}</p>
       </form>
     </div>
   );
@@ -259,7 +259,7 @@ function Bubble({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
         <div className="flex flex-wrap items-center gap-1">
           {m.usage && (
             <span className="mr-1 text-[11px] text-muted-foreground tabular-nums" title={m.model}>
-              {(m.usage.input + m.usage.output).toLocaleString("es-PE")} tokens · {usd(m.usage.costUsd)} · {Math.round(m.usage.ms / 1000)} s
+              {(m.usage.input + m.usage.output).toLocaleString("es-PE")} tokens · {m.usage.costUsd == null ? "sin precio" : usd(m.usage.costUsd)} · {Math.round(m.usage.ms / 1000)} s
             </span>
           )}
           {!m.error && (

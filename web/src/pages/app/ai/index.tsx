@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/misc";
+import { chartsAsTables } from "./chart";
 import { Markdown } from "./markdown";
 import { USAGE_KEY, UsageStrip, usd } from "./usage";
 import { ModelPicker, type AiStatus } from "./model-picker";
@@ -119,7 +120,7 @@ export function AiScreen() {
   };
 
   return (
-    <div className="grid h-[calc(100dvh-7rem)] min-h-[520px] w-full grid-rows-[auto_minmax(0,1fr)_auto] gap-3">
+    <div className="grid h-[calc(100dvh-7rem)] min-h-[520px] w-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3 xl:flex-nowrap">
         <div className="grid min-w-0 gap-0.5">
           <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
@@ -130,7 +131,7 @@ export function AiScreen() {
           </h1>
           <p className="truncate text-13 text-muted-foreground">Pregúntale a tus datos: cruza las ventas del CRM, las llamadas de SICA, el dashboard, el consumo telefónico y el seguimiento BO.</p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 xl:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 xl:shrink-0 xl:flex-nowrap">
           <UsageStrip provider={status?.provider} providerName={status?.providerName} />
           {status && <ModelPicker status={status} />}
           {messages.length > 0 && (
@@ -245,7 +246,7 @@ function Bubble({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
       <span className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg", m.error ? "bg-destructive/10 text-destructive" : "bg-brand text-brand-foreground")}>
         <Sparkles className="size-3.5" />
       </span>
-      <div className="grid min-w-0 flex-1 gap-2.5">
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-2.5">
         {m.tools && m.tools.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {m.tools.map((t, i) => (
@@ -268,7 +269,7 @@ function Bubble({ m, onRetry }: { m: Msg; onRetry?: () => void }) {
               size="sm"
               className="h-7 px-2 text-xs text-muted-foreground"
               onClick={() => {
-                void navigator.clipboard.writeText(m.text).then(() => {
+                void navigator.clipboard.writeText(chartsAsTables(m.text)).then(() => {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1500);
                 });

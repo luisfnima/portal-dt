@@ -1,13 +1,14 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
+import { Chart, parseChart } from "./chart";
 
 /**
  * Markdown mínimo para las respuestas de AI DreamTeam: títulos, párrafos, listas, tablas, separadores,
- * citas, negrita, cursiva y código. Arma elementos de React (nunca HTML crudo), así el texto del modelo
+ * citas, negrita, cursiva, código y gráficos (bloques ```chart). Arma elementos de React (nunca HTML crudo), así el texto del modelo
  * no puede inyectar nada en la página.
  */
 export function Markdown({ text, className }: { text: string; className?: string }) {
-  return <div className={cn("grid gap-3 text-sm leading-relaxed", className)}>{blocks(text)}</div>;
+  return <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-3 text-sm leading-relaxed", className)}>{blocks(text)}</div>;
 }
 
 function inline(s: string, key = ""): React.ReactNode[] {
@@ -38,6 +39,9 @@ const cells = (line: string) =>
     .map((c) => c.trim());
 const isSep = (line: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
 
+/** Inicio de un bloque de código: ``` o ~~~, con el lenguaje opcional */
+const FENCE = /^\s*(`{3,}|~{3,})\s*([\w-]*)[^`]*$/;
+
 function blocks(text: string): React.ReactNode[] {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const out: React.ReactNode[] = [];
@@ -48,6 +52,28 @@ function blocks(text: string): React.ReactNode[] {
     const key = `b${n++}`;
     if (!line.trim()) {
       i++;
+      continue;
+    }
+    // Bloque de código o gráfico: se respetan los saltos de línea y los espacios
+    const fence = line.match(FENCE);
+    if (fence) {
+      const mark = fence[1]!;
+      const body: string[] = [];
+      i++;
+      // Si falta el cierre, el bloque llega hasta el final de la respuesta
+      while (i < lines.length && !(lines[i]!.trim().startsWith(mark) && !lines[i]!.trim().replaceAll(mark[0]!, ""))) body.push(lines[i++]!);
+      i++;
+      const spec = fence[2]!.toLowerCase() === "chart" ? parseChart(body.join("\n")) : null;
+      if (spec && typeof spec !== "string") {
+        out.push(<Chart key={key} spec={spec} />);
+        continue;
+      }
+      out.push(
+        <div key={key} className="grid min-w-0 gap-1.5">
+          {spec && <p className="text-xs text-warning">No se pudo dibujar este gráfico: {spec}. Pídelo de nuevo. Estos son los datos que envió la IA:</p>}
+          <pre className="overflow-x-auto rounded-lg border bg-muted/50 p-3 font-mono text-xs leading-relaxed">{body.join("\n")}</pre>
+        </div>,
+      );
       continue;
     }
     // Tabla
@@ -118,7 +144,7 @@ function blocks(text: string): React.ReactNode[] {
     if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
       const ordered = /^\s*\d+[.)]/.test(line);
       const items: { text: string; sub: string[] }[] = [];
-      while (i < lines.length && (/^\s*([-*+]|\d+[.)])\s+/.test(lines[i]!) || (/^\s{2,}\S/.test(lines[i]!) && items.length))) {
+      while (i < lines.length && !FENCE.test(lines[i]!) && (/^\s*([-*+]|\d+[.)])\s+/.test(lines[i]!) || (/^\s{2,}\S/.test(lines[i]!) && items.length))) {
         const l = lines[i]!;
         const indent = l.match(/^\s*/)![0].length;
         const body = l.replace(/^\s*([-*+]|\d+[.)])\s+/, "");
@@ -146,8 +172,9 @@ function blocks(text: string): React.ReactNode[] {
       continue;
     }
     // Párrafo
-    const p: string[] = [];
-    while (i < lines.length && lines[i]!.trim() && !/^(#{1,6}\s|\s*([-*+]|\d+[.)])\s+|\s*>|\s*(-{3,}|\*{3,})\s*$)/.test(lines[i]!) && !(lines[i]!.includes("|") && isSep(lines[i + 1] ?? ""))) p.push(lines[i++]!);
+    // La primera línea siempre se toma: así ningún texto raro deja el recorrido detenido
+    const p: string[] = [lines[i++]!];
+    while (i < lines.length && lines[i]!.trim() && !FENCE.test(lines[i]!) && !/^(#{1,6}\s|\s*([-*+]|\d+[.)])\s+|\s*>|\s*(-{3,}|\*{3,})\s*$)/.test(lines[i]!) && !(lines[i]!.includes("|") && isSep(lines[i + 1] ?? ""))) p.push(lines[i++]!);
     out.push(<p key={key}>{inline(p.join(" "), key)}</p>);
   }
   return out;

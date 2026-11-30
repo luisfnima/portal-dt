@@ -39,9 +39,9 @@ function campaignKeys(v: unknown): string[] {
 }
 const filters = (a: Args) => ({ campaigns: campaignKeys(a.campanias ?? a.campania), supervisors: [] as string[] });
 
-/** Redondea decimales largos para no gastar contexto */
+/** Recorta decimales largos para no gastar contexto. Con 6 una tasa (0.328485) se redondea bien a 32.8 %; con 4 salía 32.9 % */
 function compact<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "number" && !Number.isInteger(x) ? Math.round(x * 10000) / 10000 : x))) as T;
+  return JSON.parse(JSON.stringify(v, (_k, x) => (typeof x === "number" && !Number.isInteger(x) ? Math.round(x * 1e6) / 1e6 : x))) as T;
 }
 
 // ── Fichas del CRM con filtros y agrupación libre ──

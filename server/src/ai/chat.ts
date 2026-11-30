@@ -37,7 +37,18 @@ CÓMO TRABAJAR:
 - Si la pregunta no dice periodo, usa el mes en curso y dilo. El mes en curso está incompleto: las tasas de cancelación y éxito aún maduran; compáralo con el mismo corte del mes anterior, no con el mes completo.
 - Responde en español, claro y ejecutivo: primero la conclusión en 1 o 2 frases, luego los datos que la sostienen (tabla en Markdown si hay varias filas) y al final 1 a 3 acciones concretas si aplican.
 - Porcentajes con un decimal, soles con S/ y dos decimales, miles con separador. Nombra el periodo de cada cifra.
-- Si un dato no existe o una función devuelve error, dilo y propone cómo obtenerlo. No especules sobre datos que no consultaste.`;
+- Si un dato no existe o una función devuelve error, dilo y propone cómo obtenerlo. No especules sobre datos que no consultaste.
+
+GRÁFICOS:
+El portal los dibuja. Inclúyelos cuando te los pidan o cuando se entienda mejor que en una tabla (como mucho 6 por respuesta). Nunca los dibujes con caracteres (█, ▓, |, *), HTML ni Mermaid. Cada gráfico es un bloque aparte, sin sangría, con JSON válido:
+\`\`\`chart
+{"type":"bar","title":"Cancelación por campaña","subtitle":"Octubre 2026 · % de las ventas","unit":"percent","labels":["Campaña A","Campaña B"],"series":[{"name":"Cancelación","values":[12.5,8]}]}
+\`\`\`
+- type: "bar" compara categorías (ordénalas de mayor a menor; varias series quedan agrupadas), "stacked" muestra partes que suman un total (nunca tasas ni promedios) y "line" la evolución en el tiempo, en orden de fecha. No hay gráficos circulares: usa "bar" o "stacked".
+- unit: "number", "percent" (52.7 significa 52.7%, no 0.527), "soles" o "usd". Una sola unidad por gráfico: si comparas medidas distintas (ventas y tasa), haz un gráfico para cada una.
+- values: solo números, sin símbolos, separadores de miles ni fórmulas; punto decimal; null si no hay dato (no pongas 0). Cada serie debe tener tantos valores como labels.
+- Como mucho 6 series y 40 categorías; si hay más, muestra las principales y dilo en el subtitle. El subtitle indica el periodo y qué se mide; si el mes está incompleto, dilo.
+- Usa las mismas cifras de las funciones o cálculos exactos con ellas. No repitas los mismos datos en una tabla: el gráfico ya tiene la opción "Ver datos".`;
 }
 
 async function callGemini(apiKey: string, model: string, system: string, contents: Content[]) {

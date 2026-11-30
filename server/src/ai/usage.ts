@@ -1,12 +1,13 @@
 /**
- * AI DreamTeam · control de consumo. Cada proveedor se cuenta por separado: el saldo de US$ que se carga a mano
- * es solo el de Gemini, DeepSeek usa sus precios oficiales y su saldo real, y los demás el precio que el Administrador
- * puso a cada modelo (sin precio no se estima el gasto). En Gemini la API key no permite consultar el saldo de la cuenta,
+ * AI DreamTeam · control de consumo. Cada proveedor se cuenta por separado: DeepSeek usa sus precios oficiales y su saldo
+ * real; en los demás el Administrador escribe el saldo que ve en la web del proveedor y el portal descuenta el gasto
+ * estimado desde ese momento (los modelos sin precio no se descuentan). En Gemini la API key no permite consultar el saldo de la cuenta,
  * así que el portal suma los tokens que Gemini informa en cada respuesta (usageMetadata) y los multiplica
  * por el precio del modelo que respondió. Es una estimación: el saldo real está en Google AI Studio → Billing.
  * Se guarda en el ajuste "ai.usage" (totales por día y las últimas preguntas), sin tablas nuevas.
  */
 import { z } from "zod";
+import { badRequest, notFound } from "../lib/http.js";
 import { prisma } from "../lib/prisma.js";
 import { limaToday } from "../reports/time.js";
 import { deepseekBalance, providerPricing } from "./providers.js";
@@ -99,8 +100,16 @@ export type Meter = { model: string; input: number; output: number; cost: number
 type Day = { requests: number; input: number; output: number; cost: number; unpriced?: number };
 const emptyDay = (): Day => ({ requests: 0, input: 0, output: 0, cost: 0 });
 type Recent = { at: string; question: string; model: string; input: number; output: number; cost: number; ms: number; tools: number; error?: string; unpriced?: boolean };
-/** days[día][modelo]: por modelo para poder recalcular el costo exacto si cambian los precios */
-type Stored = { budgetUsd: number; since: string; prices: Price[]; days: Record<string, Record<string, Day>>; recent: Recent[] };
+/**
+ * Saldo escrito a mano. base = lo acumulado de cada modelo en ese momento: el gasto es lo acumulado después,
+ * así no se descuenta lo que se consumió antes el mismo día. amount null = sin saldo indicado.
+ */
+type Balance = { amount: number | null; since: string; at: string | null; base: Record<string, Day> };
+/**
+ * days[día][modelo]: por modelo para poder recalcular el costo exacto si cambian los precios.
+ * budgetUsd y since son el saldo de Gemini en el formato anterior, hasta que se guarda uno nuevo en balances.
+ */
+type Stored = { balances?: Record<string, Balance>; budgetUsd: number; since: string; prices: Price[]; days: Record<string, Record<string, Day>>; recent: Recent[] };
 
 const fresh = (): Stored => ({ budgetUsd: 10, since: limaToday(), prices: DEFAULT_PRICES, days: {}, recent: [] });
 
@@ -131,12 +140,21 @@ export async function costOf(provider: string, meter: Meter): Promise<number | n
   return p ? ((meter.billedInput ?? meter.input) * p.input + meter.output * p.output) / 1_000_000 : null;
 }
 
-let queue = Promise.resolve();
-/** Registra una pregunta. En cola para que dos respuestas seguidas no se pisen al guardar. */
-export function recordUsage(r: Omit<Recent, "at" | "cost"> & { cost: number }) {
+let queue: Promise<void> = Promise.resolve();
+/** Todo cambio pasa por esta cola: así una respuesta que llega mientras se guarda un saldo o un precio no se pierde */
+function mutate(change: (s: Stored) => void) {
   // Si un guardado falla, los siguientes continúan
   queue = queue.catch(() => undefined).then(async () => {
     const s = await read();
+    change(s);
+    await write(s);
+  });
+  return queue;
+}
+
+/** Registra una pregunta */
+export function recordUsage(r: Omit<Recent, "at" | "cost"> & { cost: number }) {
+  return mutate((s) => {
     const day = limaToday();
     const byModel = (s.days[day] ??= {});
     const d = (byModel[r.model] ??= emptyDay());
@@ -146,9 +164,69 @@ export function recordUsage(r: Omit<Recent, "at" | "cost"> & { cost: number }) {
     d.cost += r.cost;
     if (r.unpriced) d.unpriced = (d.unpriced ?? 0) + 1;
     s.recent = [{ ...r, question: r.question.slice(0, 160), at: new Date().toISOString() }, ...s.recent].slice(0, RECENT);
-    await write(s);
   });
-  return queue;
+}
+
+// ── Saldos ──
+
+const addDay = (a: Day, b: Day, sign = 1): Day => ({
+  requests: a.requests + sign * b.requests,
+  input: a.input + sign * b.input,
+  output: a.output + sign * b.output,
+  cost: a.cost + sign * b.cost,
+  unpriced: (a.unpriced ?? 0) + sign * (b.unpriced ?? 0),
+});
+
+/** Lo acumulado por un proveedor, por modelo (before = solo los días anteriores a esa fecha) */
+function totals(s: Stored, provider: string, before?: string) {
+  const out: Record<string, Day> = {};
+  for (const [day, byModel] of Object.entries(s.days)) {
+    if (before && day >= before) continue;
+    for (const [model, d] of Object.entries(byModel)) if (providerOfKey(model) === provider) out[model] = addDay(out[model] ?? emptyDay(), d);
+  }
+  return out;
+}
+const sumModels = (m: Record<string, Day>) => Object.values(m).reduce((a, d) => addDay(a, d), emptyDay());
+
+function balanceOf(s: Stored, provider: string): Balance | null {
+  const own = s.balances?.[provider];
+  if (own) return own;
+  return provider === "gemini" ? { amount: s.budgetUsd, since: s.since, at: null, base: totals(s, "gemini", s.since) } : null;
+}
+/** Consumo desde que se escribió el saldo */
+const usedSince = (s: Stored, provider: string, b: Balance) => addDay(sumModels(totals(s, provider)), sumModels(b.base), -1);
+
+function setBalanceIn(s: Stored, provider: string, amount: number | null) {
+  s.balances = { ...s.balances, [provider]: { amount, since: limaToday(), at: new Date().toISOString(), base: totals(s, provider) } };
+}
+
+/** Saldo que el Administrador ve ahora en la web del proveedor: desde este momento se descuenta el gasto */
+export async function setBalance(provider: string, raw: unknown) {
+  const { amount } = z.object({ amount: z.number().min(0, "El saldo no puede ser negativo").max(1_000_000) }).parse(raw);
+  if (!(await providerPricing()).some((p) => p.id === provider)) throw notFound("Proveedor no encontrado");
+  if (provider === "deepseek") throw badRequest("El saldo de DeepSeek se consulta en su cuenta: no hace falta escribirlo");
+  await mutate((s) => setBalanceIn(s, provider, amount));
+  return amount;
+}
+/** Al quitar un proveedor, si se agrega otra vez (quizá con otra cuenta) no debe heredar su saldo */
+export const clearBalance = (provider: string) => mutate((s) => setBalanceIn(s, provider, null));
+
+/**
+ * Saldo disponible de cada IA agregada:
+ *  real = consultado en su cuenta · estimated = saldo escrito menos el gasto estimado desde entonces
+ *  none = falta escribirlo · unavailable = no se pudo consultar la cuenta
+ */
+export async function balances() {
+  const [s, providers, real] = await Promise.all([read(), providerPricing(), deepseekBalance()]);
+  const items = providers.map(({ id, name }) => {
+    if (id === "deepseek") return { id, name, source: real === null ? ("unavailable" as const) : ("real" as const), remaining: real, amount: null, spent: null, since: null, at: null, unpriced: 0 };
+    const b = balanceOf(s, id);
+    if (!b || b.amount === null) return { id, name, source: "none" as const, remaining: null, amount: null, spent: null, since: null, at: null, unpriced: 0 };
+    const used = usedSince(s, id, b);
+    return { id, name, source: "estimated" as const, remaining: Math.max(b.amount - used.cost, 0), amount: b.amount, spent: Math.max(used.cost, 0), since: b.since, at: b.at, unpriced: used.unpriced ?? 0 };
+  });
+  const known = items.filter((i) => i.remaining !== null);
+  return { total: known.length ? known.reduce((a, i) => a + i.remaining!, 0) : null, items };
 }
 
 export async function usageSummary() {
@@ -157,8 +235,9 @@ export async function usageSummary() {
   // Los totales y el saldo son de Gemini: cada uno de los demás es otra cuenta y va aparte
   const flat = (byModel: Record<string, Day>) =>
     Object.entries(byModel).filter(([m]) => providerOfKey(m) === "gemini").map(([, d]) => d).reduce((a, d) => ({ requests: a.requests + d.requests, input: a.input + d.input, output: a.output + d.output, cost: a.cost + d.cost }), emptyDay());
+  const gemini = balanceOf(s, "gemini")!;
   const days = Object.entries(s.days)
-    .filter(([d]) => d >= s.since)
+    .filter(([d]) => d >= gemini.since)
     .sort((a, b) => b[0].localeCompare(a[0]))
     .map(([day, byModel]) => [day, flat(byModel)] as const);
   const byProvider = new Map<string, { requests: number; cost: number; unpriced: number }>();
@@ -172,12 +251,15 @@ export async function usageSummary() {
   }
   const ds = byProvider.get("deepseek") ?? { requests: 0, cost: 0 };
   const [balanceUsd, known] = await Promise.all([deepseekBalance(), providerPricing()]);
-  const sum = days.reduce((a, [, d]) => ({ requests: a.requests + d.requests, input: a.input + d.input, output: a.output + d.output, cost: a.cost + d.cost }), { requests: 0, input: 0, output: 0, cost: 0 });
+  const sum = usedSince(s, "gemini", gemini);
+  const budgetUsd = gemini.amount ?? 0;
   const avg = sum.requests ? sum.cost / sum.requests : 0;
-  const remaining = Math.max(s.budgetUsd - sum.cost, 0);
+  const remaining = Math.max(budgetUsd - sum.cost, 0);
   return {
-    budgetUsd: s.budgetUsd,
-    since: s.since,
+    budgetUsd,
+    since: gemini.since,
+    /** Desde cuándo se cuentan las demás IA */
+    trackedSince: s.since,
     spentUsd: sum.cost,
     remainingUsd: remaining,
     requests: sum.requests,
@@ -199,7 +281,7 @@ export async function usageSummary() {
 const num = z.number().min(0).max(1000);
 export const usageInput = z.object({
   budgetUsd: num.optional(),
-  /** Nueva recarga: el contador empieza de nuevo hoy */
+  /** Nueva recarga: el contador de Gemini empieza de nuevo en este momento */
   reset: z.boolean().optional(),
   prices: z
     .array(z.object({ model: z.string().trim().min(1).max(80), input: num, output: num }))
@@ -209,10 +291,16 @@ export const usageInput = z.object({
 
 export async function updateUsage(raw: unknown) {
   const input = usageInput.parse(raw);
-  const s = await read();
-  if (input.budgetUsd !== undefined) s.budgetUsd = input.budgetUsd;
+  await mutate((s) => applyUsage(s, input));
+  return usageSummary();
+}
+
+function applyUsage(s: Stored, input: z.infer<typeof usageInput>) {
+  const current = balanceOf(s, "gemini")!;
+  if (input.reset) setBalanceIn(s, "gemini", input.budgetUsd ?? current.amount);
+  // Sin reiniciar solo se corrige el monto cargado: el gasto ya contado se mantiene
+  else if (input.budgetUsd !== undefined) s.balances = { ...s.balances, gemini: { ...current, amount: input.budgetUsd } };
   if (input.prices) s.prices = input.prices;
-  if (input.reset) s.since = limaToday();
   // Al cambiar precios, se recalcula el costo guardado de las preguntas recientes y de los días
   if (input.prices) {
     const calc = (model: string, d: { input: number; output: number }) => {
@@ -222,7 +310,7 @@ export async function updateUsage(raw: unknown) {
     // Solo Gemini: esta tabla es la suya. El costo de los demás quedó calculado al responder
     for (const r of s.recent) if (providerOfKey(r.model) === "gemini") r.cost = calc(r.model, r);
     for (const byModel of Object.values(s.days)) for (const [model, d] of Object.entries(byModel)) if (providerOfKey(model) === "gemini") d.cost = calc(model, d);
+    // El punto de partida del saldo también, para que la diferencia siga siendo solo lo consumido después
+    for (const [model, d] of Object.entries(s.balances?.gemini?.base ?? {})) d.cost = calc(model, d);
   }
-  await write(s);
-  return usageSummary();
 }

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { audit } from "../lib/audit.js";
 import { adminView, createProvider, deleteProvider, testProvider, updateProvider } from "../ai/providers.js";
-import { priceOf } from "../ai/usage.js";
+import { balances, clearBalance, priceOf, setBalance } from "../ai/usage.js";
 
 /**
  * Administración → Inteligencia artificial: API de las IA que se pueden elegir en AI DreamTeam.
@@ -11,6 +11,17 @@ export const aiProvidersRouter = Router();
 
 aiProvidersRouter.get("/", async (_req, res) => {
   res.json(await adminView());
+});
+
+/** Saldo disponible de cada IA. Aparte de la lista porque consulta la cuenta de DeepSeek */
+aiProvidersRouter.get("/saldos", async (_req, res) => {
+  res.json(await balances());
+});
+
+aiProvidersRouter.put("/:id/saldo", async (req, res) => {
+  const amount = await setBalance(req.params.id, req.body);
+  await audit(req, "update", "ai.balance", { detail: `${req.params.id} · US$ ${amount}` });
+  res.json(await balances());
 });
 
 aiProvidersRouter.post("/", async (req, res) => {
@@ -29,6 +40,7 @@ aiProvidersRouter.put("/:id", async (req, res) => {
 
 aiProvidersRouter.delete("/:id", async (req, res) => {
   const name = await deleteProvider(req.params.id);
+  await clearBalance(req.params.id);
   await audit(req, "delete", "ai.provider", { detail: name });
   res.json({ ok: true });
 });

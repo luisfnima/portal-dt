@@ -1,9 +1,10 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, KeyRound, ListChecks, Plus, Save, Sparkles, Trash2 } from "lucide-react";
+import { CheckCircle2, KeyRound, ListChecks, Pencil, Plus, RefreshCw, Save, Sparkles, Trash2, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAction } from "@/lib/hooks";
+import { cn, formatDateTime } from "@/lib/utils";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, NativeSelect, Switch, SwitchRow } from "@/components/ui/form";
@@ -25,8 +26,26 @@ type Provider = {
 type View = { providers: Provider[]; presets: { id: string; name: string; keyUrl: string }[]; active: { provider: string; model: string } };
 type Available = { id: string; label: string; price: { input: number; output: number; estimated?: boolean } | null };
 
+type Balance = {
+  id: string;
+  name: string;
+  /** real = de su cuenta · estimated = saldo escrito menos el gasto · none = sin indicar · unavailable = no se pudo consultar */
+  source: "real" | "estimated" | "none" | "unavailable";
+  remaining: number | null;
+  amount: number | null;
+  spent: number | null;
+  since: string | null;
+  at: string | null;
+  unpriced: number;
+};
+type Balances = { total: number | null; items: Balance[] };
+
 const KEY = ["admin", "ai-providers"];
-const invalidate = [KEY, ["ai"]];
+const BALANCES_KEY = ["admin", "ai-balances"];
+const invalidate = [KEY, BALANCES_KEY, ["ai"]];
+/** Por debajo de este monto (US$) se avisa que conviene recargar */
+const LOW = 1;
+const money = (n: number) => `US$ ${n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const CUSTOM = "custom";
 
 /** Administración → Inteligencia artificial: API de las IA que se pueden elegir en AI DreamTeam */
@@ -49,16 +68,117 @@ export function AiProvidersPage() {
       ) : !data ? (
         <Skeleton className="h-64" />
       ) : data.providers.length ? (
-        <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
-          {data.providers.map((p) => (
-            <ProviderCard key={p.id} p={p} activeModel={data.active.provider === p.id ? data.active.model : null} keyUrl={data.presets.find((x) => x.id === p.id)?.keyUrl} />
-          ))}
+        <div className="grid gap-6">
+          <BalancesCard />
+          <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+            {data.providers.map((p) => (
+              <ProviderCard key={p.id} p={p} activeModel={data.active.provider === p.id ? data.active.model : null} keyUrl={data.presets.find((x) => x.id === p.id)?.keyUrl} />
+            ))}
+          </div>
         </div>
       ) : (
         <EmptyState icon={Sparkles} title="Todavía no hay ninguna IA" description="Agrega la API de una IA para usar el chat AI DreamTeam." />
       )}
       {data && adding && <AddDialog view={data} onClose={() => setAdding(false)} />}
     </>
+  );
+}
+
+/** Cuánto saldo queda en total y en cada IA */
+function BalancesCard() {
+  const { data, error, isFetching, refetch } = useQuery({ queryKey: BALANCES_KEY, queryFn: () => api.get<Balances>("/ai-proveedores/saldos"), refetchInterval: 60_000 });
+  const [editing, setEditing] = React.useState<Balance | null>(null);
+  if (error && !data) return <Card className="p-6 text-sm text-destructive">{(error as Error).message}</Card>;
+  if (!data) return <Skeleton className="h-40" />;
+  const missing = data.items.filter((b) => b.remaining === null).length;
+  const estimated = data.items.some((b) => b.source === "estimated");
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-end justify-between gap-4 p-5">
+        <div className="grid gap-1">
+          <p className="flex items-center gap-2 text-13 text-muted-foreground">
+            <Wallet className="size-4" /> Saldo total disponible
+          </p>
+          <p className="text-3xl leading-none font-semibold tracking-tight tabular-nums">{data.total === null ? "—" : money(data.total)}</p>
+          <p className="text-xs text-muted-foreground">
+            {data.total === null ? "Escribe el saldo de cada IA para ver el total." : estimated ? "Aproximado: incluye saldos estimados." : "Consultado en las cuentas."}
+            {missing > 0 && data.total !== null && ` No incluye ${missing} IA sin saldo.`}
+          </p>
+        </div>
+        <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>
+          <RefreshCw /> Actualizar
+        </Button>
+      </div>
+      <ul className="grid gap-px border-t bg-border">
+        {data.items.map((b) => (
+          <li key={b.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-card px-5 py-3">
+            <div className="grid min-w-0 flex-1 basis-56 gap-0.5">
+              <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                {b.name}
+                {b.source === "real" ? <Badge variant="success">Real</Badge> : b.source === "estimated" ? <Badge variant="outline">Estimado</Badge> : null}
+                {b.remaining !== null && b.remaining < LOW && <Badge variant="danger">{b.remaining > 0 ? "Saldo bajo" : "Sin saldo"}</Badge>}
+              </span>
+              <span className="text-xs text-muted-foreground tabular-nums">{balanceDetail(b)}</span>
+              {b.unpriced > 0 && <span className="text-xs text-warning">{b.unpriced === 1 ? "1 pregunta no se descontó" : `${b.unpriced} preguntas no se descontaron`} porque su modelo no tiene precio.</span>}
+            </div>
+            <span className={cn("text-lg font-semibold tabular-nums", b.remaining !== null && b.remaining < LOW && "text-destructive")}>{b.remaining === null ? "—" : money(b.remaining)}</span>
+            {(b.source === "estimated" || b.source === "none") && (
+              <Button variant="outline" size="sm" onClick={() => setEditing(b)} aria-label={`Actualizar saldo de ${b.name}`}>
+                <Pencil /> {b.source === "none" ? "Poner saldo" : "Actualizar saldo"}
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editing && <BalanceDialog b={editing} onClose={() => setEditing(null)} />}
+    </Card>
+  );
+}
+
+function balanceDetail(b: Balance) {
+  if (b.source === "real") return "Consultado en su cuenta. Puede tardar unos minutos en reflejar lo último que gastaste.";
+  if (b.source === "unavailable") return "No se pudo consultar su cuenta. Revisa la API key o intenta de nuevo.";
+  if (b.source === "none") return "Escribe el saldo que ves en la web del proveedor.";
+  const when = b.at ? `desde el ${formatDateTime(b.at)}` : `desde el ${b.since!.split("-").reverse().join("/")}`;
+  // Los gastos de centavos se muestran con más decimales para que no parezcan cero
+  const spent = b.spent! > 0 && b.spent! < 0.01 ? `US$ ${b.spent!.toFixed(4)}` : money(b.spent!);
+  return `${money(b.amount!)} menos ${spent} de gasto estimado ${when}`;
+}
+
+function BalanceDialog({ b, onClose }: { b: Balance; onClose: () => void }) {
+  const [value, setValue] = React.useState("");
+  const { run, pending } = useAction();
+  const amount = Number(value.trim().replace(",", "."));
+  const valid = value.trim() !== "" && Number.isFinite(amount) && amount >= 0;
+  const save = async () => {
+    if (!valid) return;
+    if (await run(() => api.put(`/ai-proveedores/${b.id}/saldo`, { amount }), { success: `Saldo de ${b.name} actualizado`, invalidate })) onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader title={`Saldo de ${b.name}`} description="Escribe el saldo que ves ahora en la web del proveedor. El portal descuenta desde este momento solo lo que gaste AI DreamTeam; si usas la clave en otro lugar, vuelve a actualizarlo." />
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <Field label="Saldo disponible ahora (US$)" hint="Usa punto o coma solo para los decimales, por ejemplo 8.75">
+            <Input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" loading={pending} disabled={!valid}>
+              <Save /> Guardar saldo
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

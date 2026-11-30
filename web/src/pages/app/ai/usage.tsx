@@ -12,6 +12,7 @@ import { Card } from "@/components/ui/misc";
 export type Usage = {
   budgetUsd: number;
   since: string;
+  trackedSince: string;
   spentUsd: number;
   remainingUsd: number;
   requests: number;
@@ -71,7 +72,7 @@ export function UsageStrip({ provider, providerName }: { provider?: string | nul
         </span>
         <span className="text-[11px] text-muted-foreground tabular-nums">
           {other ? (
-            `${int.format(other.requests)} preguntas${other.unpriced ? ` · ${int.format(other.unpriced)} sin precio` : ""} · saldo en la web del proveedor`
+            `${int.format(other.requests)} preguntas${other.unpriced ? ` · ${int.format(other.unpriced)} sin precio` : ""} · saldo en Administración → IA`
           ) : deepseek ? (
             `${int.format(ds.requests)} preguntas · gastado ${usd(ds.spentUsd)} · ${ds.peak ? "hora pico (doble)" : "fuera de hora pico"}`
           ) : (
@@ -116,7 +117,7 @@ function UsageDetail({ data }: { data: Usage }) {
       <p className="-mb-3 text-sm font-semibold">DeepSeek</p>
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-4">
         {tile("Saldo real", data.deepseek.balanceUsd == null ? "—" : usd(data.deepseek.balanceUsd), "de la cuenta · puede tardar en actualizarse")}
-        {tile("Gastado aquí", usd(data.deepseek.spentUsd), `estimado desde ${fDay(data.since)}`)}
+        {tile("Gastado aquí", usd(data.deepseek.spentUsd), `estimado desde ${fDay(data.trackedSince)}`)}
         {tile("Preguntas", int.format(data.deepseek.requests))}
         {tile("Costo por pregunta", usd(data.deepseek.avgCostUsd), data.deepseek.peak ? "ahora: hora pico (doble)" : "ahora: fuera de hora pico")}
       </div>
@@ -182,7 +183,7 @@ function UsageDetail({ data }: { data: Usage }) {
               {!data.recent.length && (
                 <tr>
                   <td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">
-                    Todavía no hay preguntas desde el {fDay(data.since)}.
+                    Todavía no hay preguntas desde el {fDay(data.trackedSince)}.
                   </td>
                 </tr>
               )}
@@ -220,11 +221,11 @@ function UsageDetail({ data }: { data: Usage }) {
             loading={reset.pending}
             onClick={() =>
               void reset.run(() => api.put("/ai/consumo", { reset: true, budgetUsd: Number(budget.replace(",", ".")) || 0 }), {
-                success: "Contador reiniciado desde hoy",
-                invalidate: [USAGE_KEY],
+                success: "Contador reiniciado desde este momento",
+                invalidate: [USAGE_KEY, ["admin", "ai-balances"]],
               })
             }
-            title="Úsalo cuando recargues: el gasto se cuenta de nuevo desde hoy"
+            title="Úsalo cuando recargues: el gasto se cuenta de nuevo desde este momento"
           >
             <RotateCcw /> Nueva recarga (reiniciar contador)
           </Button>
@@ -263,7 +264,7 @@ function UsageDetail({ data }: { data: Usage }) {
                         .filter((p) => p.model.trim())
                         .map((p) => ({ model: p.model.trim(), input: Number(p.input.replace(",", ".")) || 0, output: Number(p.output.replace(",", ".")) || 0 })),
                     }),
-                  { success: "Saldo y precios guardados (se recalculó el gasto)", invalidate: [USAGE_KEY] },
+                  { success: "Saldo y precios guardados (se recalculó el gasto)", invalidate: [USAGE_KEY, ["admin", "ai-balances"]] },
                 )
               }
             >

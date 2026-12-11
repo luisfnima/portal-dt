@@ -1,6 +1,7 @@
 -- ════════════════════════════════════════════════════════════════════════════
 -- Portal DreamTeam · cambios de base de datos de la rama
 -- feature/dashboard-ventas-y-reporte-consumo (noviembre 2026)
+-- + chat del portal de feature/chat-portal (diciembre 2026): 8 tablas nuevas "Chat…" y "ChessGame"
 --
 -- Cómo usarlo (pgAdmin): abrir la base del portal → Query Tool → pegar todo → Ejecutar (F5).
 --  · Hacer un backup antes.
@@ -10,7 +11,8 @@
 --  · Solo crea tablas nuevas, agrega una columna vacía y cambia un valor por defecto:
 --    NO borra ni modifica datos.
 --  · Si ya ejecutaste una versión anterior de este archivo, ejecútalo de nuevo: solo agrega
---    lo que falta (Seguimiento BO: tabla "SicaSaleCall" y columna "CrmSale"."phones").
+--    lo que falta (Seguimiento BO: tabla "SicaSaleCall" y columna "CrmSale"."phones";
+--    chat: las tablas "Chat…" y "ChessGame").
 --
 -- Lo demás (reorganizar módulos, convertir el Dashboard de ventas en pantalla interna,
 -- crear Reportes administrativos, retirar los destinatarios de WhatsApp) lo hace el
@@ -163,6 +165,159 @@ CREATE TABLE IF NOT EXISTS "SalesExcludedAgent" (
     CONSTRAINT "SalesExcludedAgent_pkey" PRIMARY KEY ("agentKey")
 );
 
+-- ── Chat del portal (rama feature/chat-portal, diciembre 2026) ──
+
+-- Perfil de cada persona en el chat: estado, mensaje personal, lo que escucha y foto
+CREATE TABLE IF NOT EXISTS "ChatProfile" (
+    "userId" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'AVAILABLE',
+    "mood" TEXT NOT NULL DEFAULT '',
+    "nowPlaying" TEXT NOT NULL DEFAULT '',
+    "avatarUrl" TEXT,
+    "sounds" BOOLEAN NOT NULL DEFAULT true,
+    "lastSeenAt" TIMESTAMP(3),
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    CONSTRAINT "ChatProfile_pkey" PRIMARY KEY ("userId")
+);
+
+-- Conversaciones de uno a uno (DIRECT) y grupales (GROUP)
+CREATE TABLE IF NOT EXISTS "ChatConversation" (
+    "id" TEXT NOT NULL,
+    "kind" TEXT NOT NULL DEFAULT 'DIRECT',
+    "title" TEXT,
+    "directKey" TEXT,
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "lastMessageAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ChatConversation_pkey" PRIMARY KEY ("id")
+);
+
+-- Quién está en cada conversación y hasta dónde leyó
+CREATE TABLE IF NOT EXISTS "ChatMember" (
+    "conversationId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "role" TEXT NOT NULL DEFAULT 'MEMBER',
+    "lastReadAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "muted" BOOLEAN NOT NULL DEFAULT false,
+    "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ChatMember_pkey" PRIMARY KEY ("conversationId","userId")
+);
+
+-- Mensajes. Los eliminados se conservan (deletedAt) para la auditoría del Administrador
+CREATE TABLE IF NOT EXISTS "ChatMessage" (
+    "id" TEXT NOT NULL,
+    "conversationId" TEXT NOT NULL,
+    "senderId" TEXT,
+    "kind" TEXT NOT NULL DEFAULT 'TEXT',
+    "body" TEXT NOT NULL DEFAULT '',
+    "fileKey" TEXT,
+    "fileName" TEXT,
+    "fileSize" INTEGER,
+    "fileMime" TEXT,
+    "meta" TEXT NOT NULL DEFAULT '{}',
+    "deletedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ChatMessage_pkey" PRIMARY KEY ("id")
+);
+
+-- Encuestas dentro del chat, con sus opciones y votos
+CREATE TABLE IF NOT EXISTS "ChatPoll" (
+    "id" TEXT NOT NULL,
+    "messageId" TEXT NOT NULL,
+    "question" TEXT NOT NULL,
+    "multiple" BOOLEAN NOT NULL DEFAULT false,
+    "closedAt" TIMESTAMP(3),
+    CONSTRAINT "ChatPoll_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE IF NOT EXISTS "ChatPollOption" (
+    "id" TEXT NOT NULL,
+    "pollId" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "position" INTEGER NOT NULL DEFAULT 0,
+    CONSTRAINT "ChatPollOption_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE IF NOT EXISTS "ChatPollVote" (
+    "pollId" TEXT NOT NULL,
+    "optionId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ChatPollVote_pkey" PRIMARY KEY ("optionId","userId")
+);
+
+-- Partidas de ajedrez entre dos personas de un chat
+CREATE TABLE IF NOT EXISTS "ChessGame" (
+    "id" TEXT NOT NULL,
+    "conversationId" TEXT NOT NULL,
+    "whiteId" TEXT NOT NULL,
+    "blackId" TEXT NOT NULL,
+    "invitedById" TEXT NOT NULL,
+    "fen" TEXT NOT NULL DEFAULT 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+    "moves" TEXT NOT NULL DEFAULT '',
+    "status" TEXT NOT NULL DEFAULT 'INVITED',
+    "winnerId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    CONSTRAINT "ChessGame_pkey" PRIMARY KEY ("id")
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "ChatConversation_directKey_key" ON "ChatConversation"("directKey");
+CREATE INDEX IF NOT EXISTS "ChatConversation_lastMessageAt_idx" ON "ChatConversation"("lastMessageAt");
+CREATE INDEX IF NOT EXISTS "ChatMember_userId_idx" ON "ChatMember"("userId");
+CREATE INDEX IF NOT EXISTS "ChatMessage_conversationId_createdAt_idx" ON "ChatMessage"("conversationId", "createdAt");
+CREATE INDEX IF NOT EXISTS "ChatMessage_senderId_idx" ON "ChatMessage"("senderId");
+CREATE UNIQUE INDEX IF NOT EXISTS "ChatPoll_messageId_key" ON "ChatPoll"("messageId");
+CREATE INDEX IF NOT EXISTS "ChatPollVote_pollId_userId_idx" ON "ChatPollVote"("pollId", "userId");
+CREATE INDEX IF NOT EXISTS "ChessGame_conversationId_idx" ON "ChessGame"("conversationId");
+
+-- Relaciones (solo si no existen, para poder ejecutar el script más de una vez)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatProfile_userId_fkey') THEN
+    ALTER TABLE "ChatProfile" ADD CONSTRAINT "ChatProfile_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatConversation_createdById_fkey') THEN
+    ALTER TABLE "ChatConversation" ADD CONSTRAINT "ChatConversation_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatMember_conversationId_fkey') THEN
+    ALTER TABLE "ChatMember" ADD CONSTRAINT "ChatMember_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "ChatConversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatMember_userId_fkey') THEN
+    ALTER TABLE "ChatMember" ADD CONSTRAINT "ChatMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatMessage_conversationId_fkey') THEN
+    ALTER TABLE "ChatMessage" ADD CONSTRAINT "ChatMessage_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "ChatConversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatMessage_senderId_fkey') THEN
+    ALTER TABLE "ChatMessage" ADD CONSTRAINT "ChatMessage_senderId_fkey" FOREIGN KEY ("senderId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatPoll_messageId_fkey') THEN
+    ALTER TABLE "ChatPoll" ADD CONSTRAINT "ChatPoll_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "ChatMessage"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatPollOption_pollId_fkey') THEN
+    ALTER TABLE "ChatPollOption" ADD CONSTRAINT "ChatPollOption_pollId_fkey" FOREIGN KEY ("pollId") REFERENCES "ChatPoll"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatPollVote_pollId_fkey') THEN
+    ALTER TABLE "ChatPollVote" ADD CONSTRAINT "ChatPollVote_pollId_fkey" FOREIGN KEY ("pollId") REFERENCES "ChatPoll"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatPollVote_optionId_fkey') THEN
+    ALTER TABLE "ChatPollVote" ADD CONSTRAINT "ChatPollVote_optionId_fkey" FOREIGN KEY ("optionId") REFERENCES "ChatPollOption"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatPollVote_userId_fkey') THEN
+    ALTER TABLE "ChatPollVote" ADD CONSTRAINT "ChatPollVote_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChessGame_conversationId_fkey') THEN
+    ALTER TABLE "ChessGame" ADD CONSTRAINT "ChessGame_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "ChatConversation"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChessGame_whiteId_fkey') THEN
+    ALTER TABLE "ChessGame" ADD CONSTRAINT "ChessGame_whiteId_fkey" FOREIGN KEY ("whiteId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChessGame_blackId_fkey') THEN
+    ALTER TABLE "ChessGame" ADD CONSTRAINT "ChessGame_blackId_fkey" FOREIGN KEY ("blackId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+END $$;
+
 -- ── Dueño de las tablas nuevas ──
 -- Las tablas quedan a nombre del mismo usuario dueño de "User" (el que usa el portal),
 -- aunque este script se ejecute desde pgAdmin con otro usuario.
@@ -172,7 +327,8 @@ DECLARE
   t text;
 BEGIN
   SELECT tableowner INTO dueno FROM pg_tables WHERE schemaname = 'public' AND tablename = 'User';
-  FOREACH t IN ARRAY ARRAY['SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent'] LOOP
+  FOREACH t IN ARRAY ARRAY['SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent',
+                           'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame'] LOOP
     EXECUTE format('ALTER TABLE public.%I OWNER TO %I', t, dueno);
   END LOOP;
   RAISE NOTICE 'Tablas nuevas asignadas a %', dueno;
@@ -180,7 +336,8 @@ END $$;
 
 COMMIT;
 
--- Comprobación (opcional): debe listar las 9 tablas con el mismo dueño que "User".
+-- Comprobación (opcional): debe listar las 17 tablas con el mismo dueño que "User".
 -- SELECT tablename, tableowner FROM pg_tables
--- WHERE schemaname = 'public' AND tablename IN ('User','SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent')
+-- WHERE schemaname = 'public' AND tablename IN ('User','SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent',
+--   'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame')
 -- ORDER BY tablename;

@@ -17,6 +17,21 @@ Chat interno y espacio de trabajo tipo Workplace. Se despliega con el `update.sh
 | **Barra lateral para todos los roles**, con la sección Mi empresa arriba | Menú lateral |
 | Usuarios: campos **Fecha de ingreso** y **Cumpleaños** | Administración → Usuarios |
 
+### Actualización del 11/12/2026
+
+| Cambio | Dónde se ve |
+|---|---|
+| El **zumbido** ya no se cierra solo: queda a pantalla completa hasta que la persona toque **Responder**, **Cerrar** o pulse Esc | Al recibir un zumbido |
+| **Modo oscuro** del chat: barras de desplazamiento y controles oscuros, sin scroll horizontal, cuadro de texto sin flechas | Ventana del chat con el tema oscuro |
+| **Reproductor propio para notas de voz** (reproducir/pausar, barra de avance, duración) en lugar del reproductor blanco del navegador | Notas de voz del chat |
+
+Solo cambia la web: **no toca la base de datos ni Nginx**. Si el VPS ya tiene esta rama desplegada, basta con:
+
+```bash
+cd /var/www/portal && git pull
+bash /var/www/portal/deploy/update.sh
+```
+
 ## Base de datos
 
 `update.sh` lo aplica solo (`prisma db push`): **9 tablas nuevas** (`ChatProfile`, `ChatConversation`, `ChatMember`, `ChatMessage`, `ChatPoll`, `ChatPollOption`, `ChatPollVote`, `ChessGame`, `ChatReaction`) y **4 columnas nuevas vacías** en `User` (`hireDate`, `birthDate`, `bio`, `skills`). No borra ni modifica datos existentes.

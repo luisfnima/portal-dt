@@ -290,7 +290,7 @@ export function ChatWindow({ id, minimized, style, mobile, variant = "dock", hea
       <RoomBanner conversationId={id} />
 
       {/* Mensajes */}
-      <div ref={scrollRef} onScroll={onScroll} className="relative flex-1 overflow-y-auto bg-surface/60 px-3 py-3">
+      <div ref={scrollRef} onScroll={onScroll} className="relative flex-1 overflow-x-hidden overflow-y-auto bg-surface/60 px-3 py-3">
         {isLoading ? (
           <div className="grid h-full place-items-center">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -393,8 +393,8 @@ function MessageList({
                 {!mine && isGroup && (
                   <span className="w-7 shrink-0">{!grouped && <PresenceAvatar name={m.senderName ?? "?"} avatarUrl={m.senderId ? contactsById.get(m.senderId)?.presence.avatarUrl : null} size="sm" />}</span>
                 )}
-                {mine && !m.deleted && <MessageActions m={m} mine onReply={onReply} onReact={onReact} onDelete={m.kind !== "CHESS" ? onDelete : undefined} />}
-                <div className={cn("flex max-w-[82%] min-w-0 flex-col", mine ? "items-end" : "items-start")}>
+                <div className={cn("relative flex max-w-[82%] min-w-0 flex-col", mine ? "items-end" : "items-start")}>
+                  {!m.deleted && <MessageActions m={m} mine={mine} onReply={onReply} onReact={onReact} onDelete={mine && m.kind !== "CHESS" ? onDelete : undefined} />}
                   <div
                     id={`msg-${m.id}`}
                     className={cn(
@@ -432,7 +432,6 @@ function MessageList({
                     </div>
                   )}
                 </div>
-                {!mine && !m.deleted && <MessageActions m={m} onReply={onReply} onReact={onReact} />}
               </div>
             )}
           </React.Fragment>
@@ -446,10 +445,16 @@ function MessageList({
 function MessageActions({ m, mine, onReply, onReact, onDelete }: { m: ChatMessage; mine?: boolean; onReply: (m: ChatMessage) => void; onReact: (m: ChatMessage, emoji: string) => void; onDelete?: (m: ChatMessage) => void }) {
   const [open, setOpen] = React.useState(false);
   return (
-    <div className={cn("mb-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100", open && "opacity-100", mine && "flex-row-reverse")}>
+    <div
+      className={cn(
+        "absolute -top-3.5 z-[2] flex items-center gap-0.5 rounded-full border bg-background p-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+        open && "opacity-100",
+        mine ? "left-1" : "right-1",
+      )}
+    >
       <DropdownMenu open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger asChild>
-          <button type="button" aria-label="Reaccionar" title="Reaccionar" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <button type="button" aria-label="Reaccionar" title="Reaccionar" className="rounded-full p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
             <SmilePlus className="size-3.5" />
           </button>
         </DropdownMenuTrigger>
@@ -461,11 +466,11 @@ function MessageActions({ m, mine, onReply, onReact, onDelete }: { m: ChatMessag
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      <button type="button" onClick={() => onReply(m)} aria-label="Responder" title="Responder" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+      <button type="button" onClick={() => onReply(m)} aria-label="Responder" title="Responder" className="rounded-full p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
         <Reply className="size-3.5" />
       </button>
       {onDelete && (
-        <button type="button" onClick={() => onDelete(m)} aria-label="Eliminar mensaje" title="Eliminar" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-destructive">
+        <button type="button" onClick={() => onDelete(m)} aria-label="Eliminar mensaje" title="Eliminar" className="rounded-full p-1 text-muted-foreground hover:bg-accent hover:text-destructive">
           <Trash2 className="size-3.5" />
         </button>
       )}
@@ -553,6 +558,7 @@ function Composer({
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    el.style.overflowY = el.scrollHeight > 120 ? "auto" : "hidden";
   }, [text]);
 
   const submit = async () => {

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Crown, Download, FileText, Loader2, Phone, PhoneMissed, PhoneOff, Video, Zap } from "lucide-react";
+import { Check, Crown, Download, FileText, Loader2, Pause, Phone, PhoneMissed, PhoneOff, Play, Video, Zap } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader } from "@/components/ui/overlay";
@@ -50,12 +50,77 @@ function ImageMessage({ m }: { m: ChatMessage }) {
   );
 }
 
-function MediaMessage({ m }: { m: ChatMessage }) {
+function MediaMessage({ m, mine }: { m: ChatMessage; mine: boolean }) {
   const { data: url, isError } = useChatFile(m.file?.key);
   if (isError) return <p className="text-xs opacity-70">No se pudo cargar el archivo</p>;
   if (!url) return <Loader2 className="size-4 animate-spin" />;
   if (m.kind === "VIDEO") return <video src={url} controls className="max-h-60 max-w-full rounded-lg" />;
-  return <audio src={url} controls preload="metadata" className="h-9 w-56 max-w-full" />;
+  return <AudioPlayer src={url} mine={mine} knownDuration={(m.meta as { durationSec?: number }).durationSec} />;
+}
+
+/** Reproductor propio (el del navegador no sigue los colores del chat ni el modo oscuro) */
+function AudioPlayer({ src, mine, knownDuration }: { src: string; mine: boolean; knownDuration?: number }) {
+  const ref = React.useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = React.useState(false);
+  const [time, setTime] = React.useState(0);
+  // Las notas de voz grabadas en el navegador no traen duración en el archivo: se usa la que se guardó al enviarla
+  const [duration, setDuration] = React.useState(knownDuration ?? 0);
+
+  const toggle = () => {
+    const a = ref.current;
+    if (!a) return;
+    if (a.paused) {
+      // Solo un audio a la vez
+      document.querySelectorAll("audio[data-chat-audio]").forEach((el) => el !== a && (el as HTMLAudioElement).pause());
+      void a.play();
+    } else a.pause();
+  };
+
+  const seek = (e: React.MouseEvent<HTMLDivElement>) => {
+    const a = ref.current;
+    if (!a || !duration) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    a.currentTime = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * duration;
+  };
+
+  const pct = duration ? Math.min(100, (time / duration) * 100) : 0;
+  return (
+    <div className="flex w-56 max-w-full items-center gap-2.5">
+      <audio
+        ref={ref}
+        src={src}
+        preload="metadata"
+        data-chat-audio=""
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setTime(0);
+        }}
+        onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0 && setDuration(e.currentTarget.duration)}
+        className="hidden"
+      />
+      <button
+        type="button"
+        onClick={toggle}
+        aria-label={playing ? "Pausar" : "Reproducir"}
+        className={cn("grid size-9 shrink-0 place-items-center rounded-full transition-colors", mine ? "bg-white text-brand hover:bg-white/90" : "bg-brand text-white hover:bg-brand/90")}
+      >
+        {playing ? <Pause className="size-4 fill-current" /> : <Play className="ml-0.5 size-4 fill-current" />}
+      </button>
+      <div className="grid min-w-0 flex-1 gap-1">
+        <div role="slider" aria-label="Avance" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)} onClick={seek} className="relative h-4 cursor-pointer">
+          <span className={cn("absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full", mine ? "bg-white/30" : "bg-foreground/15")} />
+          <span className={cn("absolute top-1/2 left-0 h-1 -translate-y-1/2 rounded-full", mine ? "bg-white" : "bg-brand")} style={{ width: `${pct}%` }} />
+          <span className={cn("absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full", mine ? "bg-white" : "bg-brand")} style={{ left: `${pct}%` }} />
+        </div>
+        <span className={cn("text-[11px] tabular-nums", mine ? "text-white/80" : "text-muted-foreground")}>
+          {formatDuration(playing || time ? time : duration)}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function FileMessage({ m, mine }: { m: ChatMessage; mine: boolean }) {
@@ -295,7 +360,7 @@ export function MessageBody({
       return (
         <div className="grid gap-1.5">
           {(m.meta as { voice?: boolean }).voice && <span className="text-[11px] opacity-75">🎤 Nota de voz</span>}
-          <MediaMessage m={m} />
+          <MediaMessage m={m} mine={mine} />
           {m.body && <RichText text={m.body} />}
         </div>
       );

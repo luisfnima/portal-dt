@@ -4,11 +4,10 @@ import { useChat } from "./chat-provider";
 import { PresenceAvatar } from "./presence-avatar";
 import { playBuzz } from "./sounds";
 
-const SHOW_MS = 3500;
-
 /**
  * Zumbido recibido: ocupa toda la pantalla. El portal entero se sacude, la pantalla destella en rojo,
  * suena fuerte y el celular vibra. Si la pestaña estaba en segundo plano, el efecto se muestra al volver.
+ * No se cierra solo: queda en pantalla hasta que la persona toque Responder o Cerrar (o pulse Esc).
  */
 export function BuzzOverlay() {
   const { buzzAlert, clearBuzzAlert, openConversation, contactsById, me } = useChat();
@@ -16,7 +15,6 @@ export function BuzzOverlay() {
 
   React.useEffect(() => {
     if (!buzzAlert) return;
-    let timer: number | undefined;
     const soundsOn = me?.profile.sounds !== false;
     // Suena aunque la pestaña no esté a la vista: es lo que avisa
     if (soundsOn) playBuzz(true);
@@ -34,18 +32,26 @@ export function BuzzOverlay() {
         root.classList.add("animate-chat-quake");
         window.setTimeout(() => root.classList.remove("animate-chat-quake"), 1200);
       }
-      timer = window.setTimeout(() => {
-        setVisible(false);
-        clearBuzzAlert();
-      }, SHOW_MS);
     };
     show();
     document.addEventListener("visibilitychange", show);
     return () => {
       document.removeEventListener("visibilitychange", show);
-      window.clearTimeout(timer);
     };
-  }, [buzzAlert, clearBuzzAlert, me?.profile.sounds]);
+  }, [buzzAlert, me?.profile.sounds]);
+
+  // Esc también lo cierra (es una acción de la persona, no un cierre automático)
+  React.useEffect(() => {
+    if (!visible) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setVisible(false);
+        clearBuzzAlert();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, clearBuzzAlert]);
 
   if (!buzzAlert || !visible) return null;
   const sender = contactsById.get(buzzAlert.senderId);
@@ -55,10 +61,10 @@ export function BuzzOverlay() {
   };
 
   return (
-    <div role="alertdialog" aria-label={`${buzzAlert.senderName} te envió un zumbido`} className="fixed inset-0 z-[90] grid place-items-center" onClick={close}>
-      <div className="absolute inset-0 animate-chat-flash bg-brand" />
+    <div role="alertdialog" aria-label={`${buzzAlert.senderName} te envió un zumbido`} className="fixed inset-0 z-[90] grid place-items-center">
+      <div className="absolute inset-0 animate-chat-flash bg-brand opacity-90" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_30%,rgba(0,0,0,0.55)_100%)]" />
-      <div className="relative grid animate-chat-zap justify-items-center gap-5 px-6 text-center text-white" onClick={(e) => e.stopPropagation()}>
+      <div className="relative grid animate-chat-zap justify-items-center gap-5 px-6 text-center text-white">
         <div className="relative">
           <span className="absolute -inset-6 animate-ping rounded-full bg-white/30" />
           <span className="relative grid size-36 place-items-center rounded-full bg-white text-brand shadow-2xl sm:size-44">

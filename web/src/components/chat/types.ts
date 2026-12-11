@@ -51,7 +51,16 @@ export type ChatMessage = {
   deletedAt?: string | null;
   createdAt: string;
   poll: ChatPoll | null;
+  replyTo: { id: string; senderName: string | null; preview: string; deleted: boolean } | null;
+  reactions: { emoji: string; userIds: string[] }[];
 };
+
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"] as const;
+
+/** Llamada grupal en curso en un grupo o canal */
+export type RoomInfo = { conversationId: string; media: "audio" | "video"; startedAt: string; participants: string[] };
+
+export type Channel = { id: string; title: string; description: string; lastMessageAt: string; memberCount: number; joined: boolean };
 
 export type ChatMember = { id: string; name: string; active: boolean; role: "OWNER" | "MEMBER"; lastReadAt: string };
 
@@ -59,6 +68,9 @@ export type Conversation = {
   id: string;
   kind: "DIRECT" | "GROUP";
   title: string | null;
+  /** Canal abierto: cualquiera puede unirse */
+  isPublic: boolean;
+  description: string;
   createdById: string | null;
   lastMessageAt: string;
   lastMessage: ChatMessage | null;
@@ -101,7 +113,13 @@ export type ChatEvent =
   | { type: "call.taken"; callId: string }
   | { type: "call.ended"; callId: string; reason: string }
   | { type: "call.error"; message: string }
-  | { type: "call.signal"; callId: string; data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } };
+  | { type: "call.signal"; callId: string; data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
+  | { type: "room.state"; conversationId: string; room: RoomInfo | null }
+  | { type: "room.joined"; conversationId: string; media: "audio" | "video"; peers: string[] }
+  | { type: "room.peer"; conversationId: string; userId: string; joined: boolean }
+  | { type: "room.signal"; conversationId: string; from: string; data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
+  | { type: "room.kicked"; conversationId: string; reason: string }
+  | { type: "room.error"; message: string };
 
 export const STATUS_META: Record<PresenceStatus | "INVISIBLE", { label: string; dot: string }> = {
   AVAILABLE: { label: "Disponible", dot: "bg-success" },

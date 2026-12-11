@@ -9,13 +9,16 @@ import {
   LayoutDashboard,
   LayoutGrid,
   Megaphone,
+  MessageCircle,
   MessagesSquare,
   Menu,
+  Network,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
   UserCog,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +33,8 @@ import { cn } from "@/lib/utils";
 import { BrandMark, Clocks } from "./brand";
 import { ThemeToggle, UserMenu } from "./user-menu";
 import { NotificationBell } from "./notification-bell";
+import { useChat, useConversations } from "@/components/chat/chat-provider";
+import { PresenceAvatar } from "@/components/chat/presence-avatar";
 
 type AdminItem = { to: string; label: string; icon: LucideIcon; permission: Permission; end?: boolean };
 
@@ -46,7 +51,7 @@ export const ADMIN_ITEMS: AdminItem[] = [
   { to: "/admin/ia", label: "Inteligencia artificial", icon: Sparkles, permission: "settings.manage" },
   { to: "/admin/configuracion", label: "Configuración", icon: Settings, permission: "settings.manage" },
   { to: "/admin/auditoria", label: "Auditoría", icon: FileClock, permission: "audit.view" },
-  { to: "/admin/chat", label: "Auditoría del chat", icon: MessagesSquare, permission: "audit.view" },
+  { to: "/admin/chat-auditoria", label: "Auditoría del chat", icon: MessagesSquare, permission: "audit.view" },
 ];
 
 const CRUMBS: Record<string, string> = {
@@ -57,7 +62,10 @@ const CRUMBS: Record<string, string> = {
   roles: "Roles y accesos",
   comunicados: "Publicar comunicados",
   auditoria: "Auditoría",
-  chat: "Auditoría del chat",
+  "chat-auditoria": "Auditoría del chat",
+  chat: "Chat",
+  personas: "Personas",
+  organigrama: "Organigrama",
   ia: "Inteligencia artificial",
   configuracion: "Configuración",
 };
@@ -149,9 +157,19 @@ function ModuleNavItem({ module, onNavigate }: { module: PortalModule; onNavigat
   );
 }
 
+/** Espacio de trabajo: lo que todos usan a diario, antes de las herramientas */
+const WORKSPACE_ITEMS: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
+  { to: "/app", label: "Inicio", icon: Home, end: true },
+  { to: "/app/chat", label: "Chat", icon: MessageCircle },
+  { to: "/app/personas", label: "Personas", icon: Users },
+  { to: "/app/organigrama", label: "Organigrama", icon: Network },
+];
+
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const { can } = useAuth();
   const { data: modules } = useMyModules();
+  const { data: conversations } = useConversations();
+  const unread = (conversations ?? []).reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
   const admin = ADMIN_ITEMS.filter((i) => can(i.permission));
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -161,19 +179,28 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
       </div>
       <nav className="scrollbar-none flex-1 space-y-6 overflow-y-auto px-3 py-6" aria-label="Navegación principal">
-        <ul className="grid gap-0.5">
-          <li>
-            <NavLink to="/app" end onClick={onNavigate} className={({ isActive }) => navClass(isActive)}>
-              {({ isActive }) => (
-                <>
-                  <Home className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground")} />
-                  <span className="flex-1">Inicio</span>
-                  {isActive && <span className="size-1.5 rounded-full bg-brand" />}
-                </>
-              )}
-            </NavLink>
-          </li>
-        </ul>
+        <div>
+          <SectionTitle>Mi empresa</SectionTitle>
+          <ul className="grid gap-0.5">
+            {WORKSPACE_ITEMS.map((item) => (
+              <li key={item.to}>
+                <NavLink to={item.to} end={item.end} onClick={onNavigate} className={({ isActive }) => navClass(isActive)}>
+                  {({ isActive }) => (
+                    <>
+                      <item.icon className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground")} />
+                      <span className="flex-1">{item.label}</span>
+                      {item.to === "/app/chat" && unread > 0 ? (
+                        <span className="min-w-5 rounded-full bg-brand px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular-nums">{unread > 99 ? "99+" : unread}</span>
+                      ) : (
+                        isActive && <span className="size-1.5 rounded-full bg-brand" />
+                      )}
+                    </>
+                  )}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
         {groupBySection(modules ?? []).map(({ section, items }) => (
           <div key={section}>
             <SectionTitle>{section}</SectionTitle>
@@ -219,7 +246,7 @@ function Breadcrumbs() {
   const crumbs = parts
     .map((p, i) => ({ part: p, to: "/" + parts.slice(0, i + 1).join("/"), prev: parts[i - 1] }))
     .filter((c) => c.part !== "m")
-    .map((c) => ({ to: c.to, label: c.prev === "m" ? (modules?.find((m) => m.key === c.part)?.name ?? "Módulo") : (CRUMBS[c.part] ?? c.part) }));
+    .map((c) => ({ to: c.to, label: c.prev === "m" ? (modules?.find((m) => m.key === c.part)?.name ?? "Módulo") : c.prev === "personas" ? "Perfil" : (CRUMBS[c.part] ?? c.part) }));
   return (
     <nav aria-label="Ruta" className="hidden min-w-0 items-center gap-1.5 text-13 text-muted-foreground sm:flex">
       {crumbs.map((c, i) => (
@@ -247,6 +274,7 @@ export function CommandSearch() {
   const { data: modules } = useMyModules();
   const openModule = useOpenModule();
   const navigate = useNavigate();
+  const { contactsById } = useChat();
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -261,6 +289,25 @@ export function CommandSearch() {
 
   const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
   const results = [
+    ...WORKSPACE_ITEMS.map((i) => ({
+      id: i.to,
+      label: i.label,
+      hint: "Mi empresa",
+      icon: <i.icon className="size-4" />,
+      group: "Mi empresa",
+      run: () => navigate(i.to),
+    })),
+    // Personas solo cuando se escribe algo, para no llenar la lista
+    ...(q.trim()
+      ? [...contactsById.values()].map((p) => ({
+          id: `p-${p.id}`,
+          label: p.name,
+          hint: [p.position || p.role.name, p.area].filter(Boolean).join(" · "),
+          icon: <PresenceAvatar name={p.name} avatarUrl={p.presence.avatarUrl} status={p.presence.status} size="sm" />,
+          group: "Personas",
+          run: () => navigate(`/app/personas/${p.id}`),
+        }))
+      : []),
     ...(modules ?? []).map((m) => ({
       id: m.id,
       label: m.name,
@@ -292,10 +339,10 @@ export function CommandSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="hidden h-9 w-56 items-center gap-2 rounded-md border bg-background px-3 text-13 text-muted-foreground shadow-xs transition-colors hover:bg-accent md:flex"
+        className="hidden h-9 w-64 items-center gap-2 rounded-md border bg-background px-3 text-13 text-muted-foreground shadow-xs transition-colors hover:bg-accent md:flex"
       >
         <Search className="size-4" />
-        <span className="flex-1 text-left">Buscar módulo…</span>
+        <span className="flex-1 truncate text-left">Buscar persona o módulo…</span>
         <kbd className="rounded border bg-muted px-1.5 font-sans text-[11px]">Ctrl K</kbd>
       </button>
       <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setOpen(true)} aria-label="Buscar">
@@ -328,7 +375,7 @@ export function CommandSearch() {
                     choose(index);
                   }
                 }}
-                placeholder="Escribe el nombre de un módulo…"
+                placeholder="Busca una persona, un módulo o una sección…"
                 className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
               />
             </div>
@@ -367,7 +414,7 @@ export function AppLayout() {
   const { pathname } = useLocation();
   React.useEffect(() => setMobileOpen(false), [pathname]);
   // Los módulos incrustados usan todo el alto disponible, sin el margen del contenido
-  const fullBleed = pathname.startsWith("/app/m/");
+  const fullBleed = pathname.startsWith("/app/m/") || pathname.startsWith("/app/chat");
 
   if (!user) return <Navigate to="/login" replace state={{ from: pathname }} />;
 

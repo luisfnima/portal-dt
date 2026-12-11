@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BellRing, Camera, Check, MessageCircle, Music2, Search, ShieldCheck, Trash2, Users, Volume2, VolumeX, X } from "lucide-react";
+import { BellRing, Camera, Check, MessageCircle, Music2, Phone, Search, ShieldCheck, Trash2, Users, Volume2, VolumeX, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { cn, timeAgo } from "@/lib/utils";
 import { CHAT_KEYS, ChatProvider, conversationName, messagePreview, useChat, useConversations } from "./chat-provider";
 import { CallProvider } from "./calls";
+import { GroupCallProvider, useGroupCall } from "./group-call";
+import { ChannelList } from "./channels";
 import { ChatWindow } from "./chat-window";
 import { ChessDialog } from "./chess-board";
 import { BuzzOverlay } from "./buzz-overlay";
@@ -20,15 +22,18 @@ import { STATUS_META, type ChatContact, type ChatMe, type ChatStatus, type Conve
  * La "bolita" del chat: siempre a la vista abajo a la derecha, en todas las pantallas del portal.
  * Abre el panel (mi estado, chats y contactos) y las ventanas de conversación se acomodan a su izquierda.
  */
-export function ChatWidget() {
+export function ChatRoot({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  if (!user) return null;
+  if (!user) return <>{children}</>;
   return (
     <ChatProvider key={user.id}>
       <CallProvider>
-        <ChatDock />
-        <ChessDialog />
-        <BuzzOverlay />
+        <GroupCallProvider>
+          {children}
+          <ChatDock />
+          <ChessDialog />
+          <BuzzOverlay />
+        </GroupCallProvider>
       </CallProvider>
     </ChatProvider>
   );
@@ -50,6 +55,13 @@ function useViewport() {
 }
 
 function ChatDock() {
+  const { onChatPage } = useChat();
+  // En la sección Chat ya está todo a pantalla completa
+  if (onChatPage) return null;
+  return <ChatDockInner />;
+}
+
+function ChatDockInner() {
   const { panelOpen, setPanelOpen, windows, connected } = useChat();
   const { data: conversations } = useConversations();
   const width = useViewport();
@@ -104,7 +116,7 @@ function ChatDock() {
 
 function ChatPanel({ mobile }: { mobile: boolean }) {
   const { setPanelOpen, connected } = useChat();
-  const [tab, setTab] = React.useState<"chats" | "contacts">("chats");
+  const [tab, setTab] = React.useState<"chats" | "contacts" | "channels">("chats");
   const [q, setQ] = React.useState("");
   const [newGroup, setNewGroup] = React.useState(false);
   const { data: conversations } = useConversations();
@@ -126,7 +138,7 @@ function ChatPanel({ mobile }: { mobile: boolean }) {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={tab === "chats" ? "Buscar chats" : "Buscar personas o áreas"}
+            placeholder={tab === "chats" ? "Buscar chats" : tab === "channels" ? "Buscar canales" : "Buscar personas o áreas"}
             aria-label="Buscar"
             className="h-9 w-full rounded-full border border-input bg-surface/60 pr-3 pl-9 text-13 outline-none focus-visible:border-brand/60 focus-visible:ring-3 focus-visible:ring-ring/40"
           />
@@ -138,12 +150,15 @@ function ChatPanel({ mobile }: { mobile: boolean }) {
           <TabButton active={tab === "contacts"} onClick={() => setTab("contacts")}>
             Contactos
           </TabButton>
-          <Button size="sm" variant="ghost" className="ml-auto h-8 px-2.5 text-xs" onClick={() => setNewGroup(true)}>
-            <Users /> Nuevo grupo
+          <TabButton active={tab === "channels"} onClick={() => setTab("channels")}>
+            Canales
+          </TabButton>
+          <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label="Nuevo grupo" title="Nuevo grupo" onClick={() => setNewGroup(true)}>
+            <Users />
           </Button>
         </div>
       </div>
-      <div className="flex-1 overflow-y-auto">{tab === "chats" ? <ConversationList q={q} onEmpty={() => setTab("contacts")} /> : <ContactList q={q} />}</div>
+      <div className="flex-1 overflow-y-auto">{tab === "chats" ? <ConversationList q={q} onEmpty={() => setTab("contacts")} /> : tab === "channels" ? <ChannelList q={q} /> : <ContactList q={q} />}</div>
       <footer className="flex items-center gap-2 border-t bg-surface/60 px-3 py-2 text-[11px] text-muted-foreground">
         <ShieldCheck className="size-3.5 shrink-0" />
         <span className="flex-1">Chat interno de la empresa. Administración puede revisar las conversaciones.</span>
@@ -309,7 +324,7 @@ function InlineField({ icon, value, placeholder, onSave }: { icon: React.ReactNo
   );
 }
 
-function ConversationList({ q, onEmpty }: { q: string; onEmpty: () => void }) {
+export function ConversationList({ q, onEmpty, onSelect, selectedId }: { q: string; onEmpty: () => void; onSelect?: (id: string) => void; selectedId?: string | null }) {
   const { userId, openConversation, contactsById, typing } = useChat();
   const { data, isLoading } = useConversations();
   const list = (data ?? []).filter((c) => conversationName(c, userId).toLowerCase().includes(q.toLowerCase()));
@@ -329,20 +344,22 @@ function ConversationList({ q, onEmpty }: { q: string; onEmpty: () => void }) {
   return (
     <ul>
       {list.map((c) => (
-        <ConversationRow key={c.id} c={c} userId={userId} contactsById={contactsById} onOpen={() => openConversation(c.id)} typing={Object.entries(typing[c.id] ?? {}).some(([uid, t]) => uid !== userId && t > Date.now())} />
+        <ConversationRow key={c.id} c={c} userId={userId} contactsById={contactsById} selected={selectedId === c.id} onOpen={() => (onSelect ?? openConversation)(c.id)} typing={Object.entries(typing[c.id] ?? {}).some(([uid, t]) => uid !== userId && t > Date.now())} />
       ))}
     </ul>
   );
 }
 
-function ConversationRow({ c, userId, contactsById, onOpen, typing }: { c: Conversation; userId: string; contactsById: ReturnType<typeof useChat>["contactsById"]; onOpen: () => void; typing: boolean }) {
+function ConversationRow({ c, userId, contactsById, onOpen, typing, selected }: { c: Conversation; userId: string; contactsById: ReturnType<typeof useChat>["contactsById"]; onOpen: () => void; typing: boolean; selected?: boolean }) {
   const otherId = c.kind === "DIRECT" ? c.members.find((m) => m.id !== userId)?.id : undefined;
   const other = otherId ? contactsById.get(otherId) : undefined;
   const last = c.lastMessage;
+  const { rooms } = useGroupCall();
+  const live = rooms[c.id];
   const preview = typing ? "Escribiendo…" : last ? `${last.senderId === userId && last.kind === "TEXT" ? "Tú: " : c.kind === "GROUP" && last.senderName && last.kind === "TEXT" ? `${last.senderName.split(" ")[0]}: ` : ""}${messagePreview(last, userId)}` : "";
   return (
     <li>
-      <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-accent">
+      <button type="button" onClick={onOpen} aria-current={selected || undefined} className={cn("flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-accent", selected && "bg-accent")}>
         <PresenceAvatar name={conversationName(c, userId)} avatarUrl={other?.presence.avatarUrl} status={other?.presence.status} group={c.kind === "GROUP"} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
@@ -351,6 +368,11 @@ function ConversationRow({ c, userId, contactsById, onOpen, typing }: { c: Conve
           </span>
           <span className="flex items-center gap-2">
             <span className={cn("flex-1 truncate text-xs", typing ? "text-brand" : c.unread ? "text-foreground" : "text-muted-foreground")}>{preview}</span>
+            {live && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-success/15 px-1.5 text-[10px] font-semibold text-success" title="Llamada grupal en curso">
+                <Phone className="size-2.5" /> {live.participants.length}
+              </span>
+            )}
             {c.muted && <VolumeX className="size-3 shrink-0 text-muted-foreground" />}
             {c.unread > 0 && <span className="grid min-w-5 shrink-0 place-items-center rounded-full bg-brand px-1 text-[10px] leading-5 font-bold text-white">{c.unread}</span>}
           </span>
@@ -360,8 +382,9 @@ function ConversationRow({ c, userId, contactsById, onOpen, typing }: { c: Conve
   );
 }
 
-function ContactList({ q }: { q: string }) {
-  const { contactsById, openDirect } = useChat();
+export function ContactList({ q, onSelect }: { q: string; onSelect?: (userId: string) => void }) {
+  const { contactsById, openDirect: open } = useChat();
+  const openDirect = onSelect ?? ((id: string) => void open(id));
   const term = q.toLowerCase();
   const all = [...contactsById.values()].filter((c) => `${c.name} ${c.area ?? ""} ${c.position ?? ""} ${c.role.name}`.toLowerCase().includes(term));
   const online = all.filter((c) => c.presence.online);

@@ -215,8 +215,20 @@ export function ChessCard({ gameId, viewerId, mine, onOpen }: { gameId: string; 
 }
 
 export function CallLine({ m, viewerId }: { m: ChatMessage; viewerId: string }) {
-  const meta = m.meta as { media?: string; status?: string; durationSec?: number };
+  const meta = m.meta as { media?: string; status?: string; durationSec?: number; group?: boolean; participants?: number };
   const video = meta.media === "video";
+  if (meta.group) {
+    const GroupIcon = video ? Video : Phone;
+    const kind = video ? "videollamada grupal" : "llamada grupal";
+    return (
+      <span className="inline-flex items-center gap-2 text-13">
+        <GroupIcon className="size-4" />
+        {meta.status === "STARTED"
+          ? `${m.senderId === viewerId ? "Iniciaste" : `${m.senderName ?? "Alguien"} inició`} una ${kind}`
+          : `${kind.charAt(0).toUpperCase()}${kind.slice(1)} de ${m.senderName ?? "alguien"} · ${formatDuration(meta.durationSec ?? 0)} · ${meta.participants ?? 0} ${meta.participants === 1 ? "persona" : "personas"}`}
+      </span>
+    );
+  }
   const outgoing = m.senderId === viewerId;
   const missed = meta.status === "MISSED" || meta.status === "BUSY";
   const declined = meta.status === "DECLINED";

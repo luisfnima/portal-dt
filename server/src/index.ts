@@ -24,6 +24,7 @@ import { zoneRouter, ZONE_IMAGES_DIR } from "./routes/zone.js";
 import { notificationsRouter } from "./routes/notifications.js";
 import { chatRouter } from "./routes/chat.js";
 import { chatAuditRouter } from "./routes/chat-audit.js";
+import { peopleRouter } from "./routes/people.js";
 import { CHAT_AVATARS_DIR } from "./chat/service.js";
 import { attachChatHub } from "./chat/hub.js";
 import { startupSync } from "./lib/startup-sync.js";
@@ -63,6 +64,7 @@ app.use("/api/inventory", requireAuth, inventoryRouter);
 app.use("/api/zone", requireAuth, zoneRouter);
 app.use("/api/notifications", requireAuth, notificationsRouter);
 app.use("/api/chat", requireAuth, chatRouter);
+app.use("/api/people", requireAuth, peopleRouter);
 app.use("/api/chat-audit", requireAuth, requirePermission("audit.view"), chatAuditRouter);
 app.use("/api", () => {
   throw notFound("Ruta no encontrada");

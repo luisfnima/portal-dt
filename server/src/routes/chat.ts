@@ -10,10 +10,11 @@ import { prisma } from "../lib/prisma.js";
 import { env } from "../lib/env.js";
 import { can, currentUser } from "../lib/auth.js";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/http.js";
-import { announcePresence, isConnected, onCallEnded, presenceOf, sendTo } from "../chat/hub.js";
+import { activeRooms, announcePresence, onCallEnded, onRoomEvent, presenceFrom, presenceOf, sendTo } from "../chat/hub.js";
 import {
   CHAT_AVATARS_DIR,
   CHAT_FILES_DIR,
+  REACTIONS,
   announceConversation,
   announceGame,
   announceMessage,
@@ -74,6 +75,17 @@ const kindOfMime = (mime: string): MessageKind =>
 // Las llamadas terminadas quedan como un mensaje en la conversación
 onCallEnded(async (log) => {
   await postMessage(log.conversationId, log.callerId, { kind: "CALL", meta: { media: log.media, status: log.status, durationSec: log.durationSec } });
+});
+
+// Llamadas grupales: quién la inició y, al vaciarse, cuánto duró y cuántas personas pasaron
+onRoomEvent(async (e) => {
+  if (e.status === "STARTED") return (await postMessage(e.conversationId, e.userId, { kind: "CALL", meta: { group: true, media: e.media, status: "STARTED" } })).id;
+  if (!e.messageId) return;
+  const msg = await prisma.chatMessage.findUnique({ where: { id: e.messageId }, select: { meta: true } });
+  if (!msg) return;
+  const meta = { ...JSON.parse(msg.meta || "{}"), status: "ENDED", durationSec: e.durationSec, participants: e.participants };
+  await prisma.chatMessage.update({ where: { id: e.messageId }, data: { meta: JSON.stringify(meta) } });
+  await announceMessage(e.messageId);
 });
 
 // ─── Mi perfil ───────────────────────────────────────────────────────────────
@@ -146,24 +158,7 @@ chatRouter.get("/contacts", async (req, res) => {
     select: { id: true, name: true, email: true, area: true, position: true, role: { select: { name: true, color: true } }, chatProfile: true },
     orderBy: { name: "asc" },
   });
-  res.json(
-    people.map(({ chatProfile: p, ...u }) => {
-      const status = p?.status ?? "AVAILABLE";
-      const online = isConnected(u.id) && status !== "INVISIBLE";
-      return {
-        ...u,
-        presence: {
-          userId: u.id,
-          online,
-          status: online ? status : "OFFLINE",
-          mood: p?.mood ?? "",
-          nowPlaying: p?.nowPlaying ?? "",
-          avatarUrl: p?.avatarUrl ?? null,
-          lastSeenAt: online ? null : (p?.lastSeenAt?.toISOString() ?? null),
-        },
-      };
-    }),
-  );
+  res.json(people.map(({ chatProfile, ...u }) => ({ ...u, presence: presenceFrom(u.id, chatProfile) })));
 });
 
 // ─── Conversaciones ──────────────────────────────────────────────────────────
@@ -201,6 +196,8 @@ const presentConversation = (c: ConversationRow, userId: string, unread: Map<str
     id: c.id,
     kind: c.kind as "DIRECT" | "GROUP",
     title: c.title,
+    isPublic: c.isPublic,
+    description: c.description,
     createdById: c.createdById,
     lastMessageAt: c.lastMessageAt.toISOString(),
     lastMessage: c.messages[0] ? presentMessage(c.messages[0]) : null,
@@ -245,19 +242,24 @@ const memberIdsInput = z.array(z.string().min(1)).max(200);
 
 chatRouter.post("/conversations/group", async (req, res) => {
   const user = currentUser(req);
-  const body = z.object({ title: z.string().trim().min(2).max(60), memberIds: memberIdsInput.min(1, "Agrega al menos a una persona") }).parse(req.body);
+  const body = z
+    .object({ title: z.string().trim().min(2).max(60), memberIds: memberIdsInput.default([]), isPublic: z.boolean().default(false), description: z.string().trim().max(300).default("") })
+    .parse(req.body);
   const people = await prisma.user.findMany({ where: { id: { in: body.memberIds.filter((id) => id !== user.id) }, active: true }, select: { id: true } });
-  if (!people.length) throw badRequest("Agrega al menos a una persona activa");
+  // Un grupo privado necesita integrantes; un canal puede empezar solo (la gente se une)
+  if (!people.length && !body.isPublic) throw badRequest("Agrega al menos a una persona activa");
   const conv = await prisma.chatConversation.create({
     data: {
       kind: "GROUP",
       title: body.title,
+      isPublic: body.isPublic,
+      description: body.description,
       createdById: user.id,
       members: { create: [{ userId: user.id, role: "OWNER" }, ...people.map((p) => ({ userId: p.id }))] },
     },
   });
   // meta.userIds: a quiénes afecta el aviso (la auditoría filtra por persona aunque luego salga del grupo)
-  await postMessage(conv.id, user.id, { kind: "SYSTEM", body: `${user.name} creó el grupo «${body.title}»`, meta: { userIds: [user.id, ...people.map((p) => p.id)] } });
+  await postMessage(conv.id, user.id, { kind: "SYSTEM", body: `${user.name} creó ${body.isPublic ? "el canal" : "el grupo"} «${body.title}»`, meta: { userIds: [user.id, ...people.map((p) => p.id)] } });
   await announceConversation(conv.id);
   res.json({ id: conv.id });
 });
@@ -266,9 +268,11 @@ chatRouter.patch("/conversations/:id", async (req, res) => {
   const user = currentUser(req);
   const member = await requireMember(req.params.id, user.id);
   if (member.conversation.kind !== "GROUP") throw badRequest("Solo los grupos tienen nombre");
-  const { title } = z.object({ title: z.string().trim().min(2).max(60) }).parse(req.body);
-  await prisma.chatConversation.update({ where: { id: member.conversationId }, data: { title } });
-  await postMessage(member.conversationId, user.id, { kind: "SYSTEM", body: `${user.name} cambió el nombre del grupo a «${title}»` });
+  const { title, description } = z.object({ title: z.string().trim().min(2).max(60).optional(), description: z.string().trim().max(300).optional() }).parse(req.body);
+  await prisma.chatConversation.update({ where: { id: member.conversationId }, data: { title, description } });
+  const what = member.conversation.isPublic ? "del canal" : "del grupo";
+  if (title && title !== member.conversation.title) await postMessage(member.conversationId, user.id, { kind: "SYSTEM", body: `${user.name} cambió el nombre ${what} a «${title}»` });
+  if (description !== undefined && description !== member.conversation.description) await postMessage(member.conversationId, user.id, { kind: "SYSTEM", body: `${user.name} cambió la descripción ${what}` });
   await announceConversation(member.conversationId);
   res.json({ ok: true });
 });
@@ -348,8 +352,64 @@ chatRouter.get("/conversations/:id/messages", async (req, res) => {
 chatRouter.post("/conversations/:id/messages", async (req, res) => {
   const user = currentUser(req);
   const member = await requireMember(req.params.id, user.id);
-  const { body } = z.object({ body: z.string().trim().min(1, "Escribe un mensaje").max(4000) }).parse(req.body);
-  res.json(await postMessage(member.conversationId, user.id, { kind: "TEXT", body }));
+  const { body, replyToId } = z.object({ body: z.string().trim().min(1, "Escribe un mensaje").max(4000), replyToId: z.string().optional() }).parse(req.body);
+  res.json(await postMessage(member.conversationId, user.id, { kind: "TEXT", body, replyToId: await validReply(member.conversationId, replyToId) }));
+});
+
+/** Solo se responde a un mensaje de la misma conversación */
+async function validReply(conversationId: string, replyToId?: string) {
+  if (!replyToId) return undefined;
+  const target = await prisma.chatMessage.findFirst({ where: { id: replyToId, conversationId }, select: { id: true } });
+  if (!target) throw badRequest("El mensaje al que respondes ya no existe");
+  return target.id;
+}
+
+/** Reaccionar con un emoji (o quitar la reacción si ya estaba) */
+chatRouter.post("/messages/:id/reactions", async (req, res) => {
+  const user = currentUser(req);
+  const { emoji } = z.object({ emoji: z.enum(REACTIONS) }).parse(req.body);
+  const msg = await prisma.chatMessage.findUnique({ where: { id: req.params.id }, select: { id: true, conversationId: true, kind: true, deletedAt: true } });
+  if (!msg) throw notFound("Mensaje no encontrado");
+  await requireMember(msg.conversationId, user.id);
+  if (msg.deletedAt || msg.kind === "SYSTEM") throw badRequest("A ese mensaje no se puede reaccionar");
+  const key = { messageId_userId_emoji: { messageId: msg.id, userId: user.id, emoji } };
+  const existing = await prisma.chatReaction.findUnique({ where: key });
+  if (existing) await prisma.chatReaction.delete({ where: key });
+  else await prisma.chatReaction.create({ data: { messageId: msg.id, userId: user.id, emoji } });
+  await announceMessage(msg.id);
+  res.json({ ok: true, active: !existing });
+});
+
+// ─── Canales: grupos abiertos que cualquiera puede encontrar y unirse ─────────
+
+chatRouter.get("/channels", async (req, res) => {
+  const user = currentUser(req);
+  const rows = await prisma.chatConversation.findMany({
+    where: { kind: "GROUP", isPublic: true },
+    select: { id: true, title: true, description: true, lastMessageAt: true, _count: { select: { members: true } }, members: { where: { userId: user.id }, select: { userId: true } } },
+    orderBy: { lastMessageAt: "desc" },
+  });
+  res.json(rows.map((c) => ({ id: c.id, title: c.title ?? "Canal", description: c.description, lastMessageAt: c.lastMessageAt.toISOString(), memberCount: c._count.members, joined: c.members.length > 0 })));
+});
+
+chatRouter.post("/channels/:id/join", async (req, res) => {
+  const user = currentUser(req);
+  const conv = await prisma.chatConversation.findFirst({ where: { id: req.params.id, kind: "GROUP", isPublic: true }, select: { id: true } });
+  if (!conv) throw notFound("El canal no existe o es privado");
+  const already = await prisma.chatMember.findUnique({ where: { conversationId_userId: { conversationId: conv.id, userId: user.id } } });
+  if (!already) {
+    await prisma.chatMember.create({ data: { conversationId: conv.id, userId: user.id } });
+    await postMessage(conv.id, user.id, { kind: "SYSTEM", body: `${user.name} se unió al canal`, meta: { userIds: [user.id] } });
+    await announceConversation(conv.id);
+  }
+  res.json({ id: conv.id });
+});
+
+/** Llamadas grupales en curso en mis conversaciones */
+chatRouter.get("/rooms", async (req, res) => {
+  const user = currentUser(req);
+  const mine = await prisma.chatMember.findMany({ where: { userId: user.id }, select: { conversationId: true } });
+  res.json(activeRooms(mine.map((m) => m.conversationId)));
 });
 
 chatRouter.post("/conversations/:id/files", async (req, res) => {

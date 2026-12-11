@@ -102,6 +102,8 @@ export type AdminUser = {
   site: { id: string; name: string; code: string } | null;
   supervisorId: string | null;
   supervisor: { id: string; name: string } | null;
+  hireDate: string | null;
+  birthDate: string | null;
 };
 
 export type Lookups = {

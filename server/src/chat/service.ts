@@ -13,8 +13,13 @@ export const CHAT_AVATARS_DIR = () => path.resolve(env.storageDir, "chat-avatars
 export const MESSAGE_KINDS = ["TEXT", "IMAGE", "AUDIO", "VIDEO", "FILE", "BUZZ", "POLL", "CALL", "CHESS", "SYSTEM"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
+/** Reacciones permitidas (las de la barra rápida de cada mensaje) */
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🎉"] as const;
+
 export const messageInclude = {
   sender: { select: { id: true, name: true } },
+  reactions: { select: { userId: true, emoji: true }, orderBy: { createdAt: "asc" } },
+  replyTo: { select: { id: true, kind: true, body: true, fileName: true, deletedAt: true, sender: { select: { name: true } } } },
   poll: {
     include: {
       options: { orderBy: { position: "asc" }, include: { votes: { select: { userId: true } } } },
@@ -31,6 +36,22 @@ const parseMeta = (raw: string) => {
     return {};
   }
 };
+
+const KIND_LABEL: Record<string, string> = { IMAGE: "📷 Foto", AUDIO: "🎤 Audio", VIDEO: "🎬 Video", FILE: "📎 Archivo", POLL: "📊 Encuesta", BUZZ: "⚡ Zumbido", CHESS: "♞ Ajedrez", CALL: "📞 Llamada" };
+
+/** Resumen del mensaje al que se responde (una línea) */
+function replyPreview(r: NonNullable<MessageRow["replyTo"]>, audit: boolean) {
+  const hidden = !!r.deletedAt && !audit;
+  const text = hidden ? "" : r.body || (r.fileName ? `📎 ${r.fileName}` : (KIND_LABEL[r.kind] ?? ""));
+  return { id: r.id, senderName: r.sender?.name ?? null, preview: text.slice(0, 140), deleted: !!r.deletedAt };
+}
+
+/** Reacciones agrupadas por emoji, en el orden en que aparecieron */
+function groupReactions(rows: MessageRow["reactions"]) {
+  const map = new Map<string, string[]>();
+  for (const r of rows) map.set(r.emoji, [...(map.get(r.emoji) ?? []), r.userId]);
+  return [...map].map(([emoji, userIds]) => ({ emoji, userIds }));
+}
 
 /**
  * Mensaje tal como lo ve el chat. Si quien lo envió lo eliminó, en el chat solo queda el aviso;
@@ -50,6 +71,8 @@ export function presentMessage(m: MessageRow, opts: { audit?: boolean } = {}) {
     deleted: !!m.deletedAt,
     deletedAt: opts.audit ? (m.deletedAt?.toISOString() ?? null) : undefined,
     createdAt: m.createdAt.toISOString(),
+    replyTo: m.replyTo ? replyPreview(m.replyTo, !!opts.audit) : null,
+    reactions: hide ? [] : groupReactions(m.reactions),
     poll:
       hide || !m.poll
         ? null
@@ -92,6 +115,7 @@ export type NewMessage = {
   meta?: Record<string, unknown>;
   file?: { key: string; name: string; size: number; mime: string };
   poll?: { question: string; multiple: boolean; options: string[] };
+  replyToId?: string;
 };
 
 /** Guarda un mensaje, mueve la conversación al inicio de la lista y lo envía en vivo a quienes participan */
@@ -109,6 +133,7 @@ export async function postMessage(conversationId: string, senderId: string | nul
         fileName: data.file?.name,
         fileSize: data.file?.size,
         fileMime: data.file?.mime,
+        replyToId: data.replyToId,
         createdAt: now,
         ...(data.poll
           ? {

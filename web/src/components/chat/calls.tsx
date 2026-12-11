@@ -19,7 +19,7 @@ type CallContextValue = { startCall: (conversationId: string, media: "audio" | "
 const CallContext = React.createContext<CallContextValue>({ startCall: () => undefined, busy: false });
 export const useCalls = () => React.useContext(CallContext);
 
-const mediaError = (err: unknown) => {
+export const mediaError = (err: unknown) => {
   const name = (err as DOMException)?.name;
   if (name === "NotAllowedError") return "El navegador no dio permiso para usar el micrófono o la cámara";
   if (name === "NotFoundError") return "No se encontró micrófono o cámara en este equipo";
@@ -240,7 +240,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-function RemoteAudio({ stream }: { stream: MediaStream | null }) {
+export function RemoteAudio({ stream }: { stream: MediaStream | null }) {
   const ref = React.useRef<HTMLAudioElement>(null);
   React.useEffect(() => {
     if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream;
@@ -248,7 +248,7 @@ function RemoteAudio({ stream }: { stream: MediaStream | null }) {
   return <audio ref={ref} autoPlay className="hidden" />;
 }
 
-function MediaView({ stream, muted, className, mirror }: { stream: MediaStream | null; muted?: boolean; className?: string; mirror?: boolean }) {
+export function MediaView({ stream, muted, className, mirror }: { stream: MediaStream | null; muted?: boolean; className?: string; mirror?: boolean }) {
   const ref = React.useRef<HTMLVideoElement>(null);
   React.useEffect(() => {
     if (ref.current && ref.current.srcObject !== stream) ref.current.srcObject = stream;
@@ -256,7 +256,7 @@ function MediaView({ stream, muted, className, mirror }: { stream: MediaStream |
   return <video ref={ref} autoPlay playsInline muted={muted} className={cn(className, mirror && "-scale-x-100")} />;
 }
 
-function Timer({ since }: { since?: number }) {
+export function Timer({ since }: { since?: number }) {
   const [, tick] = React.useState(0);
   React.useEffect(() => {
     const id = window.setInterval(() => tick((n) => n + 1), 1000);
@@ -265,7 +265,7 @@ function Timer({ since }: { since?: number }) {
   return <>{since ? formatDuration((Date.now() - since) / 1000) : "Conectando…"}</>;
 }
 
-function RoundButton({ onClick, label, danger, success, active, children }: { onClick: () => void; label: string; danger?: boolean; success?: boolean; active?: boolean; children: React.ReactNode }) {
+export function RoundButton({ onClick, label, danger, success, active, children }: { onClick: () => void; label: string; danger?: boolean; success?: boolean; active?: boolean; children: React.ReactNode }) {
   return (
     <button
       type="button"

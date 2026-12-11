@@ -224,13 +224,13 @@ export function UsersPage() {
   );
 }
 
-type Form = { name: string; email: string; password: string; roleId: string; area: string; position: string; phone: string; documentId: string; siteId: string; supervisorId: string; moduleIds: string[] };
+type Form = { name: string; email: string; password: string; roleId: string; area: string; position: string; phone: string; documentId: string; siteId: string; supervisorId: string; hireDate: string; birthDate: string; moduleIds: string[] };
 
 function UserSheet({ user, onClose, lookups }: { user: AdminUser | "new" | null; onClose: () => void; lookups?: Lookups }) {
   const isNew = user === "new";
   const { user: me } = useAuth();
   const { run, pending } = useAction();
-  const [form, setForm] = React.useState<Form>({ name: "", email: "", password: "", roleId: "", area: "", position: "", phone: "", documentId: "", siteId: "", supervisorId: "", moduleIds: [] });
+  const [form, setForm] = React.useState<Form>({ name: "", email: "", password: "", roleId: "", area: "", position: "", phone: "", documentId: "", siteId: "", supervisorId: "", hireDate: "", birthDate: "", moduleIds: [] });
   const [showPwd, setShowPwd] = React.useState(false);
   const isAdmin = me?.role.key === "admin";
 
@@ -239,7 +239,7 @@ function UserSheet({ user, onClose, lookups }: { user: AdminUser | "new" | null;
     setShowPwd(isNew);
     setForm(
       user === "new"
-        ? { name: "", email: "", password: generatePassword(), roleId: lookups?.roles.find((r) => r.key === "asesor")?.id ?? "", area: "", position: "", phone: "", documentId: "", siteId: "", supervisorId: "", moduleIds: [] }
+        ? { name: "", email: "", password: generatePassword(), roleId: lookups?.roles.find((r) => r.key === "asesor")?.id ?? "", area: "", position: "", phone: "", documentId: "", siteId: "", supervisorId: "", hireDate: "", birthDate: "", moduleIds: [] }
         : {
             name: user.name,
             email: user.email,
@@ -251,6 +251,8 @@ function UserSheet({ user, onClose, lookups }: { user: AdminUser | "new" | null;
             documentId: user.documentId ?? "",
             siteId: user.siteId ?? "",
             supervisorId: user.supervisorId ?? "",
+            hireDate: user.hireDate?.slice(0, 10) ?? "",
+            birthDate: user.birthDate?.slice(0, 10) ?? "",
             moduleIds: user.moduleIds,
           },
     );
@@ -269,6 +271,8 @@ function UserSheet({ user, onClose, lookups }: { user: AdminUser | "new" | null;
       documentId: form.documentId || null,
       siteId: form.siteId || null,
       supervisorId: form.supervisorId || null,
+      hireDate: form.hireDate || null,
+      birthDate: form.birthDate || null,
     };
     const ok = await run(() => (isNew ? api.post("/users", body) : api.put(`/users/${(user as AdminUser).id}`, body)), {
       success: isNew ? "Usuario creado" : form.password ? "Usuario actualizado con nueva contraseña" : "Cambios guardados",
@@ -367,6 +371,12 @@ function UserSheet({ user, onClose, lookups }: { user: AdminUser | "new" | null;
                       </option>
                     ))}
                 </NativeSelect>
+              </Field>
+              <Field label="Fecha de ingreso" hint="Para el tiempo en la empresa y los aniversarios.">
+                <Input type="date" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} />
+              </Field>
+              <Field label="Cumpleaños" hint="En el perfil solo se muestran el día y el mes.">
+                <Input type="date" value={form.birthDate} onChange={(e) => set("birthDate", e.target.value)} />
               </Field>
             </section>
             <section className="grid gap-3">

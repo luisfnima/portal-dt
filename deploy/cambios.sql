@@ -2,17 +2,20 @@
 -- Portal DreamTeam · cambios de base de datos de la rama
 -- feature/dashboard-ventas-y-reporte-consumo (noviembre 2026)
 -- + chat del portal de feature/chat-portal (diciembre 2026): 8 tablas nuevas "Chat…" y "ChessGame"
+-- + espacio de trabajo (Personas, perfil, organigrama): 4 columnas nuevas en "User"
+-- + chat: canales abiertos, respuestas a mensajes y reacciones (tabla "ChatReaction")
 --
 -- Cómo usarlo (pgAdmin): abrir la base del portal → Query Tool → pegar todo → Ejecutar (F5).
 --  · Hacer un backup antes.
 --  · Se puede ejecutar más de una vez: si una tabla ya existe (p. ej. porque update.sh
 --    ya corrió "prisma db push"), se salta sin error.
 --  · Va en una transacción: si algo falla, no se aplica nada.
---  · Solo crea tablas nuevas, agrega una columna vacía y cambia un valor por defecto:
+--  · Solo crea tablas nuevas, agrega columnas vacías y cambia un valor por defecto:
 --    NO borra ni modifica datos.
 --  · Si ya ejecutaste una versión anterior de este archivo, ejecútalo de nuevo: solo agrega
 --    lo que falta (Seguimiento BO: tabla "SicaSaleCall" y columna "CrmSale"."phones";
---    chat: las tablas "Chat…" y "ChessGame").
+--    chat: las tablas "Chat…" y "ChessGame"; perfil: columnas nuevas de "User"; canales,
+--    respuestas y reacciones del chat).
 --
 -- Lo demás (reorganizar módulos, convertir el Dashboard de ventas en pantalla interna,
 -- crear Reportes administrativos, retirar los destinatarios de WhatsApp) lo hace el
@@ -271,6 +274,30 @@ CREATE UNIQUE INDEX IF NOT EXISTS "ChatPoll_messageId_key" ON "ChatPoll"("messag
 CREATE INDEX IF NOT EXISTS "ChatPollVote_pollId_userId_idx" ON "ChatPollVote"("pollId", "userId");
 CREATE INDEX IF NOT EXISTS "ChessGame_conversationId_idx" ON "ChessGame"("conversationId");
 
+-- ── Espacio de trabajo: datos del perfil de cada persona ──
+-- Fecha de ingreso y cumpleaños (los define Administración; del cumpleaños solo se muestra día y mes),
+-- descripción y habilidades (las escribe cada persona en su perfil)
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "hireDate" DATE;
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "birthDate" DATE;
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "bio" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "User" ADD COLUMN IF NOT EXISTS "skills" TEXT NOT NULL DEFAULT '[]';
+
+-- ── Chat: canales, respuestas y reacciones ──
+-- Canal = grupo abierto que cualquiera encuentra y al que se une sin que lo agreguen
+ALTER TABLE "ChatConversation" ADD COLUMN IF NOT EXISTS "isPublic" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "ChatConversation" ADD COLUMN IF NOT EXISTS "description" TEXT NOT NULL DEFAULT '';
+-- Respuesta a otro mensaje de la misma conversación
+ALTER TABLE "ChatMessage" ADD COLUMN IF NOT EXISTS "replyToId" TEXT;
+-- Reacciones con emoji (una por persona y emoji)
+CREATE TABLE IF NOT EXISTS "ChatReaction" (
+    "messageId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "emoji" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ChatReaction_pkey" PRIMARY KEY ("messageId","userId","emoji")
+);
+CREATE INDEX IF NOT EXISTS "ChatReaction_userId_idx" ON "ChatReaction"("userId");
+
 -- Relaciones (solo si no existen, para poder ejecutar el script más de una vez)
 DO $$
 BEGIN
@@ -313,6 +340,15 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChessGame_whiteId_fkey') THEN
     ALTER TABLE "ChessGame" ADD CONSTRAINT "ChessGame_whiteId_fkey" FOREIGN KEY ("whiteId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatMessage_replyToId_fkey') THEN
+    ALTER TABLE "ChatMessage" ADD CONSTRAINT "ChatMessage_replyToId_fkey" FOREIGN KEY ("replyToId") REFERENCES "ChatMessage"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatReaction_messageId_fkey') THEN
+    ALTER TABLE "ChatReaction" ADD CONSTRAINT "ChatReaction_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "ChatMessage"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChatReaction_userId_fkey') THEN
+    ALTER TABLE "ChatReaction" ADD CONSTRAINT "ChatReaction_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ChessGame_blackId_fkey') THEN
     ALTER TABLE "ChessGame" ADD CONSTRAINT "ChessGame_blackId_fkey" FOREIGN KEY ("blackId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
   END IF;
@@ -328,7 +364,7 @@ DECLARE
 BEGIN
   SELECT tableowner INTO dueno FROM pg_tables WHERE schemaname = 'public' AND tablename = 'User';
   FOREACH t IN ARRAY ARRAY['SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent',
-                           'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame'] LOOP
+                           'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame','ChatReaction'] LOOP
     EXECUTE format('ALTER TABLE public.%I OWNER TO %I', t, dueno);
   END LOOP;
   RAISE NOTICE 'Tablas nuevas asignadas a %', dueno;
@@ -336,8 +372,8 @@ END $$;
 
 COMMIT;
 
--- Comprobación (opcional): debe listar las 17 tablas con el mismo dueño que "User".
+-- Comprobación (opcional): debe listar las 18 tablas con el mismo dueño que "User".
 -- SELECT tablename, tableowner FROM pg_tables
 -- WHERE schemaname = 'public' AND tablename IN ('User','SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent',
---   'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame')
+--   'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame','ChatReaction')
 -- ORDER BY tablename;

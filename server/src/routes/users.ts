@@ -28,8 +28,13 @@ const userInput = z.object({
   siteId: z.string().nullish(),
   /** Supervisor a cargo (Inventario: el supervisor reubica solo a su equipo) */
   supervisorId: z.string().nullish(),
+  /** Fecha de ingreso y cumpleaños (AAAA-MM-DD) para el perfil en Personas */
+  hireDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+  birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   moduleIds: z.array(z.string()).optional(),
 });
+
+const toDate = (v: string | null | undefined) => (v === undefined ? undefined : v ? new Date(`${v}T00:00:00Z`) : null);
 
 const userSelect = {
   id: true,
@@ -44,6 +49,8 @@ const userSelect = {
   site: { select: { id: true, code: true, name: true } },
   supervisorId: true,
   supervisor: { select: { id: true, name: true } },
+  hireDate: true,
+  birthDate: true,
   lastLoginAt: true,
   lockedUntil: true,
   createdAt: true,
@@ -128,6 +135,8 @@ usersRouter.post("/", async (req, res) => {
       documentId: data.documentId || null,
       siteId: await validSite(data.siteId),
       supervisorId: await validSupervisor(data.supervisorId),
+      hireDate: toDate(data.hireDate),
+      birthDate: toDate(data.birthDate),
       passwordHash: await bcrypt.hash(data.password, 10),
       passwordEnc: encryptPassword(data.password),
       createdById: actor.id,
@@ -162,6 +171,8 @@ usersRouter.put("/:id", async (req, res) => {
         position: data.position,
         phone: data.phone,
         documentId: data.documentId,
+        hireDate: toDate(data.hireDate),
+        birthDate: toDate(data.birthDate),
         ...(data.siteId !== undefined ? { siteId: await validSite(data.siteId) } : {}),
         ...(data.supervisorId !== undefined ? { supervisorId: data.supervisorId === target.id ? null : await validSupervisor(data.supervisorId) } : {}),
         ...(data.password

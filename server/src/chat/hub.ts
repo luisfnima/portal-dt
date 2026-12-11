@@ -38,9 +38,10 @@ export const broadcast = (event: Event) => sendTo(sockets.keys(), event);
 
 // ─── Presencia ────────────────────────────────────────────────────────────────
 
-/** Lo que otros ven de una persona. Invisible = aparece desconectada */
-export async function presenceOf(userId: string) {
-  const p = await prisma.chatProfile.findUnique({ where: { userId } });
+type ProfileRow = { status: string; mood: string; nowPlaying: string; avatarUrl: string | null; lastSeenAt: Date | null } | null | undefined;
+
+/** Presencia a partir del perfil ya leído (para listas: una sola consulta) */
+export function presenceFrom(userId: string, p: ProfileRow) {
   const status = p?.status ?? "AVAILABLE";
   const online = isConnected(userId) && status !== "INVISIBLE";
   return {
@@ -52,6 +53,11 @@ export async function presenceOf(userId: string) {
     avatarUrl: p?.avatarUrl ?? null,
     lastSeenAt: online ? null : (p?.lastSeenAt?.toISOString() ?? null),
   };
+}
+
+/** Lo que otros ven de una persona. Invisible = aparece desconectada */
+export async function presenceOf(userId: string) {
+  return presenceFrom(userId, await prisma.chatProfile.findUnique({ where: { userId } }));
 }
 
 export async function announcePresence(userId: string) {
@@ -82,7 +88,7 @@ export const onCallEnded = (fn: typeof callLogger) => {
   callLogger = fn;
 };
 
-const inCall = (userId: string) => [...calls.values()].some((c) => c.callerId === userId || c.calleeId === userId);
+const inCall = (userId: string) => [...calls.values()].some((c) => c.callerId === userId || c.calleeId === userId) || !!roomOf(userId);
 
 function endCall(call: Call, status: CallLog["status"], reason: string) {
   if (!calls.delete(call.id)) return;
@@ -147,6 +153,93 @@ function handleCallEvent(ws: Client, msg: Event) {
       return;
     }
   }
+}
+
+// ─── Llamadas grupales (hasta 6 personas, en grupos y canales) ───────────────
+// Cada navegador se conecta directo con los demás (malla WebRTC). El servidor lleva quién está en la sala
+// y reenvía la señalización entre pares; quien entra le ofrece la conexión a cada persona que ya estaba.
+
+const ROOM_MAX = 6;
+type Room = { conversationId: string; media: "audio" | "video"; startedAt: number; peers: Map<string, Client>; seen: Set<string>; messageId?: string };
+const rooms = new Map<string, Room>();
+
+export type RoomEvent =
+  | { status: "STARTED"; conversationId: string; userId: string; media: "audio" | "video" }
+  | { status: "ENDED"; conversationId: string; messageId?: string; durationSec: number; participants: number };
+/** Al empezar devuelve el id del mensaje "inició una llamada", que al terminar se actualiza con la duración */
+let roomLogger: (e: RoomEvent) => Promise<string | void> = async () => undefined;
+export const onRoomEvent = (fn: typeof roomLogger) => {
+  roomLogger = fn;
+};
+
+function roomOf(userId: string) {
+  for (const room of rooms.values()) if (room.peers.has(userId)) return room;
+  return undefined;
+}
+
+const roomInfo = (r: Room) => ({ conversationId: r.conversationId, media: r.media, startedAt: new Date(r.startedAt).toISOString(), participants: [...r.peers.keys()] });
+
+/** Salas activas de esas conversaciones (para quien recién abre el portal) */
+export const activeRooms = (conversationIds: string[]) => conversationIds.map((id) => rooms.get(id)).filter((r): r is Room => !!r).map(roomInfo);
+
+async function announceRoom(conversationId: string) {
+  const members = await prisma.chatMember.findMany({ where: { conversationId }, select: { userId: true } });
+  const room = rooms.get(conversationId);
+  sendTo(
+    members.map((m) => m.userId),
+    { type: "room.state", conversationId, room: room ? roomInfo(room) : null },
+  );
+}
+
+async function joinRoom(ws: Client, conversationId: string, media: "audio" | "video") {
+  const member = await prisma.chatMember.findUnique({ where: { conversationId_userId: { conversationId, userId: ws.userId } }, include: { conversation: { select: { kind: true } } } });
+  if (!member || member.conversation.kind !== "GROUP") return send(ws, { type: "room.error", message: "Las llamadas grupales son en grupos y canales" });
+  const current = roomOf(ws.userId);
+  if (current && current.conversationId !== conversationId) return send(ws, { type: "room.error", message: "Ya estás en otra llamada grupal" });
+  if ([...calls.values()].some((c) => c.callerId === ws.userId || c.calleeId === ws.userId)) return send(ws, { type: "room.error", message: "Ya estás en una llamada" });
+  let room = rooms.get(conversationId);
+  if (room && !room.peers.has(ws.userId) && room.peers.size >= ROOM_MAX) return send(ws, { type: "room.error", message: `La llamada ya tiene ${ROOM_MAX} personas, el máximo` });
+  const starting = !room;
+  if (!room) {
+    room = { conversationId, media, startedAt: Date.now(), peers: new Map(), seen: new Set() };
+    rooms.set(conversationId, room);
+  }
+  // Si ya estaba (otra pestaña), la conexión anterior sale
+  const previous = room.peers.get(ws.userId);
+  if (previous && previous !== ws) send(previous, { type: "room.kicked", conversationId, reason: "Entraste a la llamada desde otra pestaña" });
+  const others = [...room.peers.keys()].filter((id) => id !== ws.userId);
+  room.peers.set(ws.userId, ws);
+  room.seen.add(ws.userId);
+  send(ws, { type: "room.joined", conversationId, media: room.media, peers: others });
+  for (const id of others) send(room.peers.get(id)!, { type: "room.peer", conversationId, userId: ws.userId, joined: true });
+  if (starting) {
+    const r = room;
+    await roomLogger({ status: "STARTED", conversationId, userId: ws.userId, media })
+      .then((id) => (r.messageId = id || undefined))
+      .catch((err) => console.error("No se pudo registrar la llamada grupal", err));
+  }
+  await announceRoom(conversationId);
+}
+
+function leaveRoom(ws: Client, conversationId: string) {
+  const room = rooms.get(conversationId);
+  if (!room || room.peers.get(ws.userId) !== ws) return;
+  room.peers.delete(ws.userId);
+  for (const peer of room.peers.values()) send(peer, { type: "room.peer", conversationId, userId: ws.userId, joined: false });
+  if (!room.peers.size) {
+    rooms.delete(conversationId);
+    roomLogger({ status: "ENDED", conversationId, messageId: room.messageId, durationSec: Math.round((Date.now() - room.startedAt) / 1000), participants: room.seen.size }).catch((err) =>
+      console.error("No se pudo registrar la llamada grupal", err),
+    );
+  }
+  announceRoom(conversationId).catch(() => undefined);
+}
+
+function relayRoomSignal(ws: Client, msg: Event) {
+  const room = typeof msg.conversationId === "string" ? rooms.get(msg.conversationId) : undefined;
+  if (!room || room.peers.get(ws.userId) !== ws || typeof msg.to !== "string") return;
+  const target = room.peers.get(msg.to);
+  if (target) send(target, { type: "room.signal", conversationId: room.conversationId, from: ws.userId, data: msg.data });
 }
 
 // ─── Escribiendo… ─────────────────────────────────────────────────────────────
@@ -220,6 +313,9 @@ export function attachChatHub(server: Server) {
           if (msg.type === "typing" && typeof msg.conversationId === "string") await relayTyping(ws, msg.conversationId);
           else if (msg.type === "call.start" && typeof msg.conversationId === "string") await startCall(ws, msg.conversationId, msg.media === "video" ? "video" : "audio");
           else if (msg.type.startsWith("call.")) handleCallEvent(ws, msg);
+          else if (msg.type === "room.join" && typeof msg.conversationId === "string") await joinRoom(ws, msg.conversationId, msg.media === "video" ? "video" : "audio");
+          else if (msg.type === "room.leave" && typeof msg.conversationId === "string") leaveRoom(ws, msg.conversationId);
+          else if (msg.type === "room.signal") relayRoomSignal(ws, msg);
         };
         run().catch((err) => console.error("Chat: error al procesar un evento", err));
       });
@@ -228,6 +324,7 @@ export function attachChatHub(server: Server) {
         for (const call of calls.values()) {
           if (call.callerSocket === ws || call.calleeSocket === ws) endCall(call, call.answeredAt ? "ENDED" : "MISSED", "Se perdió la conexión");
         }
+        for (const room of [...rooms.values()]) if (room.peers.get(userId) === ws) leaveRoom(ws, room.conversationId);
         if (isConnected(userId)) return;
         sockets.delete(userId);
         await prisma.chatProfile

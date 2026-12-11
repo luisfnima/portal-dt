@@ -9,8 +9,7 @@ import { AuthProvider, useAuth } from "@/providers/auth";
 import { BrandingEffect, ThemeProvider, useTheme } from "@/providers/branding";
 import { ConfirmProvider } from "@/components/ui/overlay";
 import { AppLayout, PermissionGate } from "@/components/layout/app-layout";
-import { PortalLayout } from "@/components/layout/portal-layout";
-import { ChatWidget } from "@/components/chat/chat-widget";
+import { ChatRoot } from "@/components/chat/chat-widget";
 import { LoginPage } from "@/pages/login";
 import { HomePage } from "@/pages/app/home";
 import { ModuleViewPage } from "@/pages/app/module-view";
@@ -25,6 +24,10 @@ const AuditPage = lazyPage(() => import("@/pages/admin/audit"), "AuditPage");
 const AiProvidersPage = lazyPage(() => import("@/pages/admin/ai"), "AiProvidersPage");
 const SettingsPage = lazyPage(() => import("@/pages/admin/settings"), "SettingsPage");
 const ChatAuditPage = lazyPage(() => import("@/pages/admin/chat-audit"), "ChatAuditPage");
+const ChatPage = lazyPage(() => import("@/pages/app/chat-page"), "ChatPage");
+const PeoplePage = lazyPage(() => import("@/pages/app/people"), "PeoplePage");
+const ProfilePage = lazyPage(() => import("@/pages/app/people/profile"), "ProfilePage");
+const OrgChartPage = lazyPage(() => import("@/pages/app/people/org-chart"), "OrgChartPage");
 
 /** Tras actualizar el portal, una pestaña abierta puede pedir archivos que ya no existen: se recarga (como mucho una vez por minuto) */
 window.addEventListener("vite:preloadError", (event) => {
@@ -45,14 +48,12 @@ function PortalToaster() {
   return <Toaster position="top-right" offset={{ top: 76, right: 20 }} theme={dark ? "dark" : "light"} richColors closeButton />;
 }
 
-/** El administrador trabaja con barra lateral; el resto ve su panel de bloques sin barra lateral */
+/** Espacio de trabajo: la misma barra lateral para todos (Administración solo aparece con permisos) y el chat en todo el portal */
 function AppShell() {
-  const { isStaff } = useAuth();
   return (
-    <>
-      {isStaff ? <AppLayout /> : <PortalLayout />}
-      <ChatWidget />
-    </>
+    <ChatRoot>
+      <AppLayout />
+    </ChatRoot>
   );
 }
 
@@ -78,13 +79,17 @@ function AppRoutes() {
       <Route element={<AppShell />}>
         <Route path="/app" element={<HomePage />} />
         <Route path="/app/m/:key" element={<ModuleViewPage />} />
+        <Route path="/app/chat" element={<ChatPage />} />
+        <Route path="/app/personas" element={<PeoplePage />} />
+        <Route path="/app/personas/:id" element={<ProfilePage />} />
+        <Route path="/app/organigrama" element={<OrgChartPage />} />
         <Route path="/admin" element={<PermissionGate permission="dashboard.view"><AdminDashboardPage /></PermissionGate>} />
         <Route path="/admin/modulos" element={<PermissionGate permission="modules.manage"><ModulesPage /></PermissionGate>} />
         <Route path="/admin/usuarios" element={<PermissionGate permission="users.manage"><UsersPage /></PermissionGate>} />
         <Route path="/admin/roles" element={<PermissionGate permission="roles.manage"><RolesPage /></PermissionGate>} />
         <Route path="/admin/comunicados" element={<PermissionGate permission="announcements.manage"><AnnouncementsAdminPage /></PermissionGate>} />
         <Route path="/admin/auditoria" element={<PermissionGate permission="audit.view"><AuditPage /></PermissionGate>} />
-        <Route path="/admin/chat" element={<PermissionGate permission="audit.view"><ChatAuditPage /></PermissionGate>} />
+        <Route path="/admin/chat-auditoria" element={<PermissionGate permission="audit.view"><ChatAuditPage /></PermissionGate>} />
         <Route path="/admin/ia" element={<PermissionGate permission="settings.manage"><AiProvidersPage /></PermissionGate>} />
         <Route path="/admin/configuracion" element={<PermissionGate permission="settings.manage"><SettingsPage /></PermissionGate>} />
       </Route>

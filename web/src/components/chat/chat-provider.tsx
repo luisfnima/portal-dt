@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { api, tokenStore } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
@@ -32,7 +33,12 @@ type ChatContextValue = {
   setPanelOpen: (open: boolean) => void;
   windows: ChatWindow[];
   openConversation: (id: string) => void;
-  openDirect: (userId: string) => Promise<void>;
+  /** Abre (o crea) el chat de uno a uno con alguien y devuelve su id */
+  openDirect: (userId: string) => Promise<string | undefined>;
+  /** Conversación abierta en la sección Chat (pantalla completa); null fuera de ella */
+  setPageConversation: (id: string | null) => void;
+  /** Está en la sección Chat: la bolita se oculta */
+  onChatPage: boolean;
   closeWindow: (id: string) => void;
   toggleMinimize: (id: string) => void;
   markRead: (id: string) => void;
@@ -78,6 +84,7 @@ export function messagePreview(m: ChatMessage, myId?: string) {
     case "POLL":
       return `📊 ${m.poll?.question ?? m.body}`;
     case "CALL":
+      if ((meta as { group?: boolean }).group) return meta.media === "video" ? "📹 Videollamada grupal" : "📞 Llamada grupal";
       return `${meta.media === "video" ? "📹 Videollamada" : "📞 Llamada"}${meta.status === "MISSED" ? " perdida" : meta.status === "DECLINED" ? " rechazada" : ""}`;
     case "CHESS":
       return "♟ Invitación a ajedrez";
@@ -110,6 +117,15 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   windowsRef.current = windows;
   const meRef = React.useRef(me);
   meRef.current = me;
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const onChatPage = pathname.startsWith("/app/chat");
+  const onChatPageRef = React.useRef(onChatPage);
+  onChatPageRef.current = onChatPage;
+  const pageConversation = React.useRef<string | null>(null);
+  const setPageConversation = React.useCallback((id: string | null) => {
+    pageConversation.current = id;
+  }, []);
 
   const send = React.useCallback((event: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -142,6 +158,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   const openConversation = React.useCallback(
     (id: string) => {
+      // En la sección Chat la conversación se abre ahí mismo, no en una ventanita
+      if (onChatPageRef.current) return navigate(`/app/chat?c=${id}`);
       setWindows((prev) => {
         const rest = prev.filter((w) => w.id !== id);
         // La más reciente queda pegada a la bolita; se conservan como mucho 4 abiertas
@@ -149,7 +167,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       });
       if (window.matchMedia("(max-width: 639px)").matches) setPanelOpen(false);
     },
-    [],
+    [navigate],
   );
 
   const openDirect = React.useCallback(
@@ -157,8 +175,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       try {
         const { id } = await api.post<{ id: string }>("/chat/conversations/direct", { userId: otherId });
         openConversation(id);
+        return id;
       } catch (err) {
         toast.error((err as Error).message);
+        return undefined;
       }
     },
     [openConversation],
@@ -184,7 +204,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           );
           const fromOther = m.senderId !== userId && m.kind !== "SYSTEM";
           const win = windowsRef.current.find((w) => w.id === m.conversationId);
-          const visible = !!win && !win.minimized && document.visibilityState === "visible";
+          const onScreen = (!!win && !win.minimized && !onChatPageRef.current) || (onChatPageRef.current && pageConversation.current === m.conversationId);
+          const visible = onScreen && document.visibilityState === "visible";
           const list = qc.getQueryData<Conversation[]>(CHAT_KEYS.conversations);
           const conv = list?.find((c) => c.id === m.conversationId);
           if (!conv) qc.invalidateQueries({ queryKey: CHAT_KEYS.conversations });
@@ -310,6 +331,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState !== "visible") return;
       const list = qc.getQueryData<Conversation[]>(CHAT_KEYS.conversations) ?? [];
       for (const w of windowsRef.current) if (!w.minimized && list.find((c) => c.id === w.id)?.unread) markRead(w.id);
+      const page = pageConversation.current;
+      if (onChatPageRef.current && page && list.find((c) => c.id === page)?.unread) markRead(page);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
@@ -328,6 +351,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         windows,
         openConversation,
         openDirect,
+        setPageConversation,
+        onChatPage,
         closeWindow,
         toggleMinimize,
         markRead,

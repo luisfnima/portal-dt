@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { LogOut, Plus, Search, UserMinus, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Field, Input, Label } from "@/components/ui/form";
+import { Checkbox, Field, Input, Label, SwitchRow, Textarea } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogHeader, useConfirm } from "@/components/ui/overlay";
 import { CHAT_KEYS, useChat } from "./chat-provider";
 import { PresenceAvatar } from "./presence-avatar";
@@ -120,20 +120,25 @@ const useContactList = () => {
 
 // ─── Nuevo grupo ─────────────────────────────────────────────────────────────
 
-export function NewGroupDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+/** Grupo privado (solo quienes agregas) o canal abierto (cualquiera lo encuentra en "Canales" y se une) */
+export function NewGroupDialog({ open, onOpenChange, channel: asChannel = false }: { open: boolean; onOpenChange: (o: boolean) => void; channel?: boolean }) {
   const { openConversation } = useChat();
   const qc = useQueryClient();
   const contacts = useContactList();
   const [title, setTitle] = React.useState("");
+  const [description, setDescription] = React.useState("");
+  const [isPublic, setIsPublic] = React.useState(asChannel);
   const [selected, setSelected] = React.useState(new Set<string>());
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
       setTitle("");
+      setDescription("");
+      setIsPublic(asChannel);
       setSelected(new Set());
     }
-  }, [open]);
+  }, [open, asChannel]);
 
   const toggle = (id: string) => setSelected((prev) => (prev.has(id) ? new Set([...prev].filter((x) => x !== id)) : new Set([...prev, id])));
 
@@ -141,8 +146,9 @@ export function NewGroupDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     e.preventDefault();
     setBusy(true);
     try {
-      const { id } = await api.post<{ id: string }>("/chat/conversations/group", { title, memberIds: [...selected] });
+      const { id } = await api.post<{ id: string }>("/chat/conversations/group", { title, memberIds: [...selected], isPublic, description: isPublic ? description : "" });
       await qc.invalidateQueries({ queryKey: CHAT_KEYS.conversations });
+      if (isPublic) await qc.invalidateQueries({ queryKey: CHANNELS_KEY });
       onOpenChange(false);
       openConversation(id);
     } catch (err) {
@@ -155,20 +161,34 @@ export function NewGroupDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
-        <DialogHeader title="Nuevo grupo" description="Cualquier persona del portal puede estar en un grupo." />
+        <DialogHeader
+          title={isPublic ? "Nuevo canal" : "Nuevo grupo"}
+          description={isPublic ? "Un canal es abierto: cualquiera del portal lo encuentra y se une." : "Solo las personas que agregues ven el grupo."}
+        />
         <form onSubmit={submit} className="grid gap-4">
-          <Field label="Nombre del grupo" htmlFor="group-title">
-            <Input id="group-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="Supervisores Sede 2" autoFocus />
+          <SwitchRow
+            title="Canal abierto"
+            description="Aparece en «Canales» para toda la empresa (por campaña, sede o tema)."
+            checked={isPublic}
+            onCheckedChange={setIsPublic}
+          />
+          <Field label={isPublic ? "Nombre del canal" : "Nombre del grupo"} htmlFor="group-title">
+            <Input id="group-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder={isPublic ? "vodafone-portabilidad" : "Supervisores Sede 2"} autoFocus />
           </Field>
-          <Field label={`Integrantes${selected.size ? ` (${selected.size})` : ""}`}>
+          {isPublic && (
+            <Field label="Descripción" htmlFor="group-desc" hint="Opcional. Para qué es el canal.">
+              <Textarea id="group-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} rows={2} placeholder="Novedades y dudas de la campaña de portabilidad" />
+            </Field>
+          )}
+          <Field label={`${isPublic ? "Invitar ahora (opcional)" : "Integrantes"}${selected.size ? ` (${selected.size})` : ""}`}>
             <PeoplePicker contacts={contacts} selected={selected} onToggle={toggle} />
           </Field>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" loading={busy} disabled={title.trim().length < 2 || !selected.size}>
-              Crear grupo
+            <Button type="submit" loading={busy} disabled={title.trim().length < 2 || (!isPublic && !selected.size)}>
+              {isPublic ? "Crear canal" : "Crear grupo"}
             </Button>
           </div>
         </form>
@@ -176,6 +196,8 @@ export function NewGroupDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     </Dialog>
   );
 }
+
+export const CHANNELS_KEY = ["chat", "channels"];
 
 // ─── Ajustes del grupo ───────────────────────────────────────────────────────
 
@@ -185,6 +207,7 @@ export function GroupSettingsDialog({ conversation, open, onOpenChange }: { conv
   const confirm = useConfirm();
   const contacts = useContactList();
   const [title, setTitle] = React.useState(conversation.title ?? "");
+  const [description, setDescription] = React.useState(conversation.description ?? "");
   const [adding, setAdding] = React.useState(false);
   const [selected, setSelected] = React.useState(new Set<string>());
   const [busy, setBusy] = React.useState(false);
@@ -193,10 +216,11 @@ export function GroupSettingsDialog({ conversation, open, onOpenChange }: { conv
   React.useEffect(() => {
     if (open) {
       setTitle(conversation.title ?? "");
+      setDescription(conversation.description ?? "");
       setAdding(false);
       setSelected(new Set());
     }
-  }, [open, conversation.title]);
+  }, [open, conversation.title, conversation.description]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -231,18 +255,31 @@ export function GroupSettingsDialog({ conversation, open, onOpenChange }: { conv
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
-        <DialogHeader title="Ajustes del grupo" description={`${conversation.members.length} integrantes`} />
+        <DialogHeader
+          title={conversation.isPublic ? "Ajustes del canal" : "Ajustes del grupo"}
+          description={`${conversation.isPublic ? "Canal abierto · " : ""}${conversation.members.length} integrantes`}
+        />
         <form
-          className="flex items-end gap-2"
+          className="grid gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void run(() => api.patch(`/chat/conversations/${conversation.id}`, { title }));
+            void run(() => api.patch(`/chat/conversations/${conversation.id}`, { title, ...(conversation.isPublic ? { description } : {}) }));
           }}
         >
-          <Field label="Nombre" htmlFor="group-name" className="flex-1">
+          <Field label="Nombre" htmlFor="group-name">
             <Input id="group-name" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} />
           </Field>
-          <Button type="submit" variant="outline" disabled={busy || title.trim() === conversation.title || title.trim().length < 2}>
+          {conversation.isPublic && (
+            <Field label="Descripción" htmlFor="group-desc">
+              <Textarea id="group-desc" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} rows={2} />
+            </Field>
+          )}
+          <Button
+            type="submit"
+            variant="outline"
+            className="justify-self-end"
+            disabled={busy || title.trim().length < 2 || (title.trim() === conversation.title && description.trim() === (conversation.description ?? ""))}
+          >
             Guardar
           </Button>
         </form>

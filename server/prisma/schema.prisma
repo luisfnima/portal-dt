@@ -54,6 +54,12 @@ model User {
   position     String?
   phone        String?
   documentId   String?
+  /// Perfil (sección Personas): fecha de ingreso y cumpleaños (solo se muestran día y mes) los carga el Administrador;
+  /// la descripción y las habilidades (JSON de textos) las edita cada persona
+  hireDate     DateTime? @db.Date
+  birthDate    DateTime? @db.Date
+  bio          String    @default("")
+  skills       String    @default("[]")
   lastLoginAt  DateTime?
   failedLogins Int       @default(0)
   lockedUntil  DateTime?
@@ -90,6 +96,7 @@ model User {
   chatMessages    ChatMessage[]
   chatCreated     ChatConversation[] @relation("ChatCreated")
   chatPollVotes   ChatPollVote[]
+  chatReactions   ChatReaction[]
   chessAsWhite    ChessGame[]        @relation("ChessWhite")
   chessAsBlack    ChessGame[]        @relation("ChessBlack")
 }
@@ -959,6 +966,9 @@ model ChatConversation {
   title         String?
   /// Solo DIRECT: ids de las dos personas ordenados ("a:b"), para no duplicar la conversación
   directKey     String?  @unique
+  /// Canal (solo GROUP): cualquiera lo encuentra en "Canales" y se une sin que lo agreguen
+  isPublic      Boolean  @default(false)
+  description   String   @default("")
   createdById   String?
   createdBy     User?    @relation("ChatCreated", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt     DateTime @default(now())
@@ -1003,11 +1013,29 @@ model ChatMessage {
   /// Eliminado por quien lo envió: se oculta en el chat, se conserva para la auditoría
   deletedAt      DateTime?
   createdAt      DateTime         @default(now())
+  /// Respuesta a otro mensaje de la misma conversación
+  replyToId      String?
+  replyTo        ChatMessage?     @relation("ChatReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        ChatMessage[]    @relation("ChatReply")
 
-  poll ChatPoll?
+  poll      ChatPoll?
+  reactions ChatReaction[]
 
   @@index([conversationId, createdAt])
   @@index([senderId])
+}
+
+/// Reacción con un emoji a un mensaje (una por persona y emoji)
+model ChatReaction {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, userId, emoji])
+  @@index([userId])
 }
 
 model ChatPoll {

@@ -10,9 +10,11 @@ import {
   MoreVertical,
   Paperclip,
   Phone,
+  Reply,
   Send,
   Settings2,
   Smile,
+  SmilePlus,
   Square,
   Trash2,
   Video,
@@ -24,22 +26,28 @@ import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, useConfirm } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
-import { CHAT_KEYS, conversationName, useChat, useConversation } from "./chat-provider";
+import { CHAT_KEYS, conversationName, messagePreview, useChat, useConversation } from "./chat-provider";
 import { useCalls } from "./calls";
+import { RoomBanner, useGroupCall } from "./group-call";
 import { BuzzLine, CallLine, MessageBody } from "./message-content";
 import { PresenceAvatar, clockTime, dayLabel, formatDuration } from "./presence-avatar";
 import { GroupSettingsDialog, PollDialog } from "./dialogs";
 import { playBuzz } from "./sounds";
-import { STATUS_META, type ChatMessage, type MessagePage } from "./types";
+import { REACTIONS, STATUS_META, type ChatMessage, type MessagePage } from "./types";
 
 const EMOJIS = "😀 😂 🤣 😊 😍 😘 😎 🤩 🤔 😅 😴 😢 😭 😡 🙄 😱 🥳 🤗 🙏 👍 👎 👏 🙌 💪 👌 ✌️ 🤝 👋 ❤️ 💔 🔥 ⭐ ✨ 🎉 🎂 ☕ 🍕 🎵 📞 ✅ ❌ ⚠️ 💯 🚀 💡 📌".split(" ");
 
 /** Mensajes que se dibujan como aviso centrado, no como burbuja */
 const isNotice = (m: ChatMessage) => m.kind === "SYSTEM" || m.kind === "BUZZ" || m.kind === "CALL";
 
-export function ChatWindow({ id, minimized, style, mobile }: { id: string; minimized: boolean; style?: React.CSSProperties; mobile: boolean }) {
+/** `variant="page"`: la conversación dentro de la sección Chat (sin minimizar ni cerrar, ocupa su columna) */
+export function ChatWindow({ id, minimized, style, mobile, variant = "dock", headerExtra }: { id: string; minimized: boolean; style?: React.CSSProperties; mobile: boolean; variant?: "dock" | "page"; headerExtra?: React.ReactNode }) {
+  const inPage = variant === "page";
   const { userId, closeWindow, toggleMinimize, markRead, contactsById, typing, buzzAt, openChess, send, me } = useChat();
   const { startCall, busy: inCall } = useCalls();
+  const groupCall = useGroupCall();
+  const inGroupCall = !!groupCall.current;
+  const [replyTo, setReplyTo] = React.useState<ChatMessage | null>(null);
   const qc = useQueryClient();
   const confirm = useConfirm();
   const conv = useConversation(id);
@@ -197,7 +205,7 @@ export function ChatWindow({ id, minimized, style, mobile }: { id: string; minim
       style={style}
       className={cn(
         "pointer-events-auto flex flex-col overflow-hidden border bg-background shadow-2xl",
-        mobile ? "fixed inset-0 z-[46]" : "h-[min(520px,calc(100vh-6rem))] w-[360px] rounded-t-xl border-b-0",
+        inPage ? "h-full w-full border-0 shadow-none" : mobile ? "fixed inset-0 z-[46]" : "h-[min(520px,calc(100vh-6rem))] w-[360px] rounded-t-xl border-b-0",
         shaking && "animate-chat-shake",
       )}
       onDragOver={(e) => {
@@ -217,16 +225,26 @@ export function ChatWindow({ id, minimized, style, mobile }: { id: string; minim
       {/* Cabecera */}
       <header className="flex h-14 shrink-0 items-center gap-1 bg-neutral-950 pr-1.5 pl-3 text-white">
         <PresenceAvatar name={name} avatarUrl={presence?.avatarUrl} status={presence?.status} group={isGroup} className="[&>span:last-child]:ring-neutral-950" />
-        <button type="button" title={name} className="ml-1.5 min-w-0 flex-1 text-left" onClick={() => (isGroup ? setSettingsOpen(true) : !mobile && toggleMinimize(id))}>
+        <button type="button" title={name} className="ml-1.5 min-w-0 flex-1 text-left" onClick={() => (isGroup ? setSettingsOpen(true) : !mobile && !inPage && toggleMinimize(id))}>
           <p className="truncate text-sm font-semibold">{name}</p>
           <p className={cn("truncate text-[11px] text-white/65", writers.length && "text-white")}>{subtitle}</p>
         </button>
-        {!isGroup && other && (
+        {isGroup && (
           <>
-            <HeaderButton label="Llamada de voz" disabled={inCall} onClick={() => startCall(id, "audio", other)}>
+            <HeaderButton label="Llamada grupal" disabled={inCall || (inGroupCall && groupCall.current?.conversationId !== id)} onClick={() => groupCall.join(id, "audio")}>
               <Phone />
             </HeaderButton>
-            <HeaderButton label="Videollamada" disabled={inCall} onClick={() => startCall(id, "video", other)}>
+            <HeaderButton label="Videollamada grupal (hasta 6)" disabled={inCall || (inGroupCall && groupCall.current?.conversationId !== id)} onClick={() => groupCall.join(id, "video")}>
+              <Video />
+            </HeaderButton>
+          </>
+        )}
+        {!isGroup && other && (
+          <>
+            <HeaderButton label="Llamada de voz" disabled={inCall || inGroupCall} onClick={() => startCall(id, "audio", other)}>
+              <Phone />
+            </HeaderButton>
+            <HeaderButton label="Videollamada" disabled={inCall || inGroupCall} onClick={() => startCall(id, "video", other)}>
               <Video />
             </HeaderButton>
           </>
@@ -246,21 +264,30 @@ export function ChatWindow({ id, minimized, style, mobile }: { id: string; minim
             <DropdownMenuItem onSelect={toggleMute}>
               {conv?.muted ? <Bell /> : <BellOff />} {conv?.muted ? "Activar sonido" : "Silenciar este chat"}
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => closeWindow(id)}>
-              <X /> Cerrar ventana
-            </DropdownMenuItem>
+            {!inPage && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => closeWindow(id)}>
+                  <X /> Cerrar ventana
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
-        {!mobile && (
+        {headerExtra}
+        {!mobile && !inPage && (
           <HeaderButton label="Minimizar" onClick={() => toggleMinimize(id)}>
             <Minus />
           </HeaderButton>
         )}
-        <HeaderButton label="Cerrar" onClick={() => closeWindow(id)}>
-          <X />
-        </HeaderButton>
+        {!inPage && (
+          <HeaderButton label="Cerrar" onClick={() => closeWindow(id)}>
+            <X />
+          </HeaderButton>
+        )}
       </header>
+
+      <RoomBanner conversationId={id} />
 
       {/* Mensajes */}
       <div ref={scrollRef} onScroll={onScroll} className="relative flex-1 overflow-y-auto bg-surface/60 px-3 py-3">
@@ -277,7 +304,18 @@ export function ChatWindow({ id, minimized, style, mobile }: { id: string; minim
             </div>
           </div>
         ) : (
-          <MessageList messages={messages} userId={userId} isGroup={isGroup} nameOf={nameOf} onDelete={deleteMessage} onOpenChess={openChess} hasMore={!!page?.hasMore} contactsById={contactsById} />
+          <MessageList
+            messages={messages}
+            userId={userId}
+            isGroup={isGroup}
+            nameOf={nameOf}
+            onDelete={deleteMessage}
+            onOpenChess={openChess}
+            hasMore={!!page?.hasMore}
+            contactsById={contactsById}
+            onReply={setReplyTo}
+            onReact={(m, emoji) => api.post(`/chat/messages/${m.id}/reactions`, { emoji }).catch((e) => toast.error(e.message))}
+          />
         )}
         {receipt && <p className="mt-1 text-right text-[11px] text-muted-foreground">{receipt}</p>}
         {dragOver && (
@@ -285,7 +323,7 @@ export function ChatWindow({ id, minimized, style, mobile }: { id: string; minim
         )}
       </div>
 
-      <Composer conversationId={id} isGroup={isGroup} onBuzz={sendBuzz} onPoll={() => setPollOpen(true)} onChess={inviteChess} onUpload={uploadFile} onTyping={() => send({ type: "typing", conversationId: id })} />
+      <Composer conversationId={id} isGroup={isGroup} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onBuzz={sendBuzz} onPoll={() => setPollOpen(true)} onChess={inviteChess} onUpload={uploadFile} onTyping={() => send({ type: "typing", conversationId: id })} />
 
       <PollDialog conversationId={id} open={pollOpen} onOpenChange={setPollOpen} />
       {isGroup && conv && <GroupSettingsDialog conversation={conv} open={settingsOpen} onOpenChange={setSettingsOpen} />}
@@ -314,7 +352,11 @@ function MessageList({
   onOpenChess,
   hasMore,
   contactsById,
+  onReply,
+  onReact,
 }: {
+  onReply: (m: ChatMessage) => void;
+  onReact: (m: ChatMessage, emoji: string) => void;
   messages: ChatMessage[];
   userId: string;
   isGroup: boolean;
@@ -351,28 +393,100 @@ function MessageList({
                 {!mine && isGroup && (
                   <span className="w-7 shrink-0">{!grouped && <PresenceAvatar name={m.senderName ?? "?"} avatarUrl={m.senderId ? contactsById.get(m.senderId)?.presence.avatarUrl : null} size="sm" />}</span>
                 )}
-                {mine && !m.deleted && !["CHESS"].includes(m.kind) && (
-                  <button type="button" onClick={() => onDelete(m)} aria-label="Eliminar mensaje" className="mb-1 rounded p-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100">
-                    <Trash2 className="size-3.5" />
-                  </button>
-                )}
-                <div
-                  className={cn(
-                    "max-w-[82%] rounded-2xl px-3 py-1.5 text-13 leading-snug",
-                    mine ? "rounded-br-md bg-brand text-white" : "rounded-bl-md bg-background shadow-xs",
-                    m.deleted && "bg-transparent! text-muted-foreground! italic shadow-none ring-1 ring-border",
+                {mine && !m.deleted && <MessageActions m={m} mine onReply={onReply} onReact={onReact} onDelete={m.kind !== "CHESS" ? onDelete : undefined} />}
+                <div className={cn("flex max-w-[82%] min-w-0 flex-col", mine ? "items-end" : "items-start")}>
+                  <div
+                    id={`msg-${m.id}`}
+                    className={cn(
+                      "max-w-full rounded-2xl px-3 py-1.5 text-13 leading-snug transition-shadow",
+                      mine ? "rounded-br-md bg-brand text-white" : "rounded-bl-md bg-background shadow-xs",
+                      m.deleted && "bg-transparent! text-muted-foreground! italic shadow-none ring-1 ring-border",
+                    )}
+                  >
+                    {!mine && isGroup && !grouped && <p className="mb-0.5 text-[11px] font-semibold text-brand">{m.senderName}</p>}
+                    {m.replyTo && !m.deleted && <ReplyQuote reply={m.replyTo} mine={mine} />}
+                    {m.deleted ? "Mensaje eliminado" : <MessageBody m={m} mine={mine} viewerId={userId} nameOf={nameOf} onOpenChess={onOpenChess} />}
+                    <span className={cn("mt-0.5 block text-right text-[10px]", mine && !m.deleted ? "text-white/70" : "text-muted-foreground")}>{clockTime(m.createdAt)}</span>
+                  </div>
+                  {m.reactions.length > 0 && (
+                    <div className={cn("-mt-1.5 flex flex-wrap gap-1 px-1.5", mine ? "justify-end" : "justify-start")}>
+                      {m.reactions.map((r) => {
+                        const minePick = r.userIds.includes(userId);
+                        return (
+                          <button
+                            key={r.emoji}
+                            type="button"
+                            onClick={() => onReact(m, r.emoji)}
+                            title={r.userIds.map(nameOf).join(", ")}
+                            aria-pressed={minePick}
+                            className={cn(
+                              "inline-flex h-5 items-center gap-1 rounded-full border bg-background px-1.5 text-[11px] leading-none shadow-xs transition-colors hover:bg-accent",
+                              minePick && "border-brand/50 bg-brand/10 font-semibold text-brand",
+                            )}
+                          >
+                            <span>{r.emoji}</span>
+                            {r.userIds.length > 1 && <span className="tabular-nums">{r.userIds.length}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                >
-                  {!mine && isGroup && !grouped && <p className="mb-0.5 text-[11px] font-semibold text-brand">{m.senderName}</p>}
-                  {m.deleted ? "Mensaje eliminado" : <MessageBody m={m} mine={mine} viewerId={userId} nameOf={nameOf} onOpenChess={onOpenChess} />}
-                  <span className={cn("mt-0.5 block text-right text-[10px]", mine && !m.deleted ? "text-white/70" : "text-muted-foreground")}>{clockTime(m.createdAt)}</span>
                 </div>
+                {!mine && !m.deleted && <MessageActions m={m} onReply={onReply} onReact={onReact} />}
               </div>
             )}
           </React.Fragment>
         );
       })}
     </div>
+  );
+}
+
+/** Responder, reaccionar y eliminar: aparecen al pasar el mouse sobre el mensaje */
+function MessageActions({ m, mine, onReply, onReact, onDelete }: { m: ChatMessage; mine?: boolean; onReply: (m: ChatMessage) => void; onReact: (m: ChatMessage, emoji: string) => void; onDelete?: (m: ChatMessage) => void }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className={cn("mb-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100", open && "opacity-100", mine && "flex-row-reverse")}>
+      <DropdownMenu open={open} onOpenChange={setOpen}>
+        <DropdownMenuTrigger asChild>
+          <button type="button" aria-label="Reaccionar" title="Reaccionar" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+            <SmilePlus className="size-3.5" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align={mine ? "end" : "start"} side="top" className="z-[70] flex gap-0.5 rounded-full p-1">
+          {REACTIONS.map((e) => (
+            <DropdownMenuItem key={e} className="grid size-8 place-items-center rounded-full p-0 text-lg" onSelect={() => onReact(m, e)}>
+              {e}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <button type="button" onClick={() => onReply(m)} aria-label="Responder" title="Responder" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+        <Reply className="size-3.5" />
+      </button>
+      {onDelete && (
+        <button type="button" onClick={() => onDelete(m)} aria-label="Eliminar mensaje" title="Eliminar" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-destructive">
+          <Trash2 className="size-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Cita del mensaje al que se responde; al tocarla, lleva a ese mensaje */
+function ReplyQuote({ reply, mine }: { reply: NonNullable<ChatMessage["replyTo"]>; mine: boolean }) {
+  const goTo = () => {
+    const el = document.getElementById(`msg-${reply.id}`);
+    if (!el) return toast("Ese mensaje es anterior: sube en el chat para verlo");
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("ring-2", "ring-brand", "ring-offset-2");
+    window.setTimeout(() => el.classList.remove("ring-2", "ring-brand", "ring-offset-2"), 1600);
+  };
+  return (
+    <button type="button" onClick={goTo} className={cn("mb-1 block w-full rounded-lg px-2 py-1 text-left text-xs", mine ? "bg-black/15 text-white/90" : "bg-muted text-muted-foreground")}>
+      <span className={cn("block font-semibold", mine ? "text-white" : "text-foreground")}>{reply.senderName ?? "Mensaje"}</span>
+      <span className="line-clamp-2 break-words">{reply.deleted ? "Mensaje eliminado" : reply.preview}</span>
+    </button>
   );
 }
 
@@ -406,6 +520,8 @@ function Composer({
   onChess,
   onUpload,
   onTyping,
+  replyTo,
+  onCancelReply,
 }: {
   conversationId: string;
   isGroup: boolean;
@@ -414,6 +530,8 @@ function Composer({
   onChess: () => void;
   onUpload: (file: File, extra?: Record<string, string>) => Promise<void>;
   onTyping: () => void;
+  replyTo: ChatMessage | null;
+  onCancelReply: () => void;
 }) {
   const [text, setText] = React.useState("");
   const [sending, setSending] = React.useState(false);
@@ -424,6 +542,10 @@ function Composer({
     const ext = blob.type.includes("ogg") ? "ogg" : blob.type.includes("mp4") ? "m4a" : "webm";
     void onUpload(new File([blob], `nota-de-voz.${ext}`, { type: blob.type }), { voice: "1", durationSec: String(Math.round(seconds)) });
   });
+
+  React.useEffect(() => {
+    if (replyTo) inputRef.current?.focus();
+  }, [replyTo]);
 
   // Ajusta la altura del cuadro al texto (hasta 5 líneas)
   React.useLayoutEffect(() => {
@@ -438,8 +560,9 @@ function Composer({
     if (!body || sending) return;
     setSending(true);
     try {
-      await api.post(`/chat/conversations/${conversationId}/messages`, { body });
+      await api.post(`/chat/conversations/${conversationId}/messages`, { body, replyToId: replyTo?.id });
       setText("");
+      onCancelReply();
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -465,6 +588,18 @@ function Composer({
 
   return (
     <div className="shrink-0 border-t bg-background">
+      {replyTo && (
+        <div className="flex items-center gap-2 border-b bg-surface/60 px-3 py-1.5">
+          <Reply className="size-4 shrink-0 text-brand" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold text-brand">Respondiendo a {replyTo.senderName ?? "un mensaje"}</p>
+            <p className="truncate text-xs text-muted-foreground">{messagePreview(replyTo)}</p>
+          </div>
+          <button type="button" onClick={onCancelReply} aria-label="Cancelar respuesta" className="rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
       <div className="flex items-center gap-0.5 px-2 pt-1.5">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -537,6 +672,7 @@ function Composer({
             }
           }}
           onKeyDown={(e) => {
+            if (e.key === "Escape" && replyTo) onCancelReply();
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void submit();

@@ -13,6 +13,8 @@ import { formatDateTime } from "@/lib/utils";
 /** Texto legible de cada acción registrada */
 export const ACTION_LABEL: Record<string, string> = {
   "auth.login": "Inició sesión",
+  "chat.audit_viewed": "Revisó una conversación del chat",
+  "chat.audit_searched": "Buscó en los mensajes del chat",
   "auth.logout": "Cerró sesión",
   "auth.password_changed": "Cambió su contraseña",
   "user.locked": "Usuario bloqueado por intentos fallidos",
@@ -70,6 +72,7 @@ const ENTITIES: Record<string, string> = {
   settings: "Configuración",
   report: "Centro de Reportes",
   recruitment: "Postulaciones",
+  chat: "Auditoría del chat",
 };
 
 const tone = (action: string) =>

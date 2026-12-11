@@ -10,6 +10,7 @@ import { BrandingEffect, ThemeProvider, useTheme } from "@/providers/branding";
 import { ConfirmProvider } from "@/components/ui/overlay";
 import { AppLayout, PermissionGate } from "@/components/layout/app-layout";
 import { PortalLayout } from "@/components/layout/portal-layout";
+import { ChatWidget } from "@/components/chat/chat-widget";
 import { LoginPage } from "@/pages/login";
 import { HomePage } from "@/pages/app/home";
 import { ModuleViewPage } from "@/pages/app/module-view";
@@ -23,6 +24,7 @@ const AnnouncementsAdminPage = lazyPage(() => import("@/pages/admin/announcement
 const AuditPage = lazyPage(() => import("@/pages/admin/audit"), "AuditPage");
 const AiProvidersPage = lazyPage(() => import("@/pages/admin/ai"), "AiProvidersPage");
 const SettingsPage = lazyPage(() => import("@/pages/admin/settings"), "SettingsPage");
+const ChatAuditPage = lazyPage(() => import("@/pages/admin/chat-audit"), "ChatAuditPage");
 
 /** Tras actualizar el portal, una pestaña abierta puede pedir archivos que ya no existen: se recarga (como mucho una vez por minuto) */
 window.addEventListener("vite:preloadError", (event) => {
@@ -37,16 +39,21 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
 });
 
-/** Avisos emergentes: abajo a la derecha (no tapan la campanita) y con el mismo tema claro u oscuro del portal */
+/** Avisos emergentes: arriba a la derecha, bajo la cabecera (no tapan la campanita ni el chat de abajo) y con el mismo tema del portal */
 function PortalToaster() {
   const { dark } = useTheme();
-  return <Toaster position="bottom-right" theme={dark ? "dark" : "light"} richColors closeButton />;
+  return <Toaster position="top-right" offset={{ top: 76, right: 20 }} theme={dark ? "dark" : "light"} richColors closeButton />;
 }
 
 /** El administrador trabaja con barra lateral; el resto ve su panel de bloques sin barra lateral */
 function AppShell() {
   const { isStaff } = useAuth();
-  return isStaff ? <AppLayout /> : <PortalLayout />;
+  return (
+    <>
+      {isStaff ? <AppLayout /> : <PortalLayout />}
+      <ChatWidget />
+    </>
+  );
 }
 
 /** El portal es solo para colaboradores: la dirección principal lleva al inicio de sesión o, con sesión, al inicio */
@@ -77,6 +84,7 @@ function AppRoutes() {
         <Route path="/admin/roles" element={<PermissionGate permission="roles.manage"><RolesPage /></PermissionGate>} />
         <Route path="/admin/comunicados" element={<PermissionGate permission="announcements.manage"><AnnouncementsAdminPage /></PermissionGate>} />
         <Route path="/admin/auditoria" element={<PermissionGate permission="audit.view"><AuditPage /></PermissionGate>} />
+        <Route path="/admin/chat" element={<PermissionGate permission="audit.view"><ChatAuditPage /></PermissionGate>} />
         <Route path="/admin/ia" element={<PermissionGate permission="settings.manage"><AiProvidersPage /></PermissionGate>} />
         <Route path="/admin/configuracion" element={<PermissionGate permission="settings.manage"><SettingsPage /></PermissionGate>} />
       </Route>

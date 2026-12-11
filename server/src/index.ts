@@ -22,6 +22,10 @@ import { MODULE_IMAGES_DIR } from "./routes/modules.js";
 import { inventoryRouter } from "./routes/inventory.js";
 import { zoneRouter, ZONE_IMAGES_DIR } from "./routes/zone.js";
 import { notificationsRouter } from "./routes/notifications.js";
+import { chatRouter } from "./routes/chat.js";
+import { chatAuditRouter } from "./routes/chat-audit.js";
+import { CHAT_AVATARS_DIR } from "./chat/service.js";
+import { attachChatHub } from "./chat/hub.js";
 import { startupSync } from "./lib/startup-sync.js";
 
 const app = express();
@@ -35,6 +39,8 @@ app.use(express.json({ limit: "1mb" }));
 app.use("/api/files/module-images", express.static(MODULE_IMAGES_DIR(), { maxAge: "30d", immutable: true, index: false }));
 // Fotos de DreamZone: nombre aleatorio e irrepetible, se cachean igual
 app.use("/api/files/zone-images", express.static(ZONE_IMAGES_DIR(), { maxAge: "30d", immutable: true, index: false }));
+// Fotos de perfil del chat: mismo criterio
+app.use("/api/files/chat-avatars", express.static(CHAT_AVATARS_DIR(), { maxAge: "30d", immutable: true, index: false }));
 
 app.get("/api/health", (_req, res) => {
   res.json({ ok: true });
@@ -56,6 +62,8 @@ app.use("/api/ventas", requireAuth, salesRouter);
 app.use("/api/inventory", requireAuth, inventoryRouter);
 app.use("/api/zone", requireAuth, zoneRouter);
 app.use("/api/notifications", requireAuth, notificationsRouter);
+app.use("/api/chat", requireAuth, chatRouter);
+app.use("/api/chat-audit", requireAuth, requirePermission("audit.view"), chatAuditRouter);
 app.use("/api", () => {
   throw notFound("Ruta no encontrada");
 });
@@ -64,6 +72,8 @@ app.use(errorHandler);
 // Roles base, matriz de permisos e inventario alineados con el código antes de atender
 await startupSync();
 
-app.listen(env.port, () => {
+const server = app.listen(env.port, () => {
   console.log(`Portal DreamTeam API → http://localhost:${env.port}`);
 });
+// Chat en tiempo real (WebSocket en /api/chat/ws)
+attachChatHub(server);

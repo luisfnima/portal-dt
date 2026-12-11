@@ -39,6 +39,13 @@ export const env = {
   /** Imágenes de las ejecuciones (vistas previas e historial) */
   storageDir: opt("STORAGE_DIR") ?? "storage",
   /** Reportes administrativos: API de grabaciones de SICA (se puede cargar desde el portal) */
+  /** Chat: servidores STUN/TURN para las llamadas. Sin TURN, las llamadas fuera de la misma red pueden no conectar */
+  chat: {
+    stunUrls: (opt("CHAT_STUN_URLS") ?? "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302").split(",").map((s) => s.trim()).filter(Boolean),
+    turnUrl: opt("CHAT_TURN_URL"),
+    turnUsername: opt("CHAT_TURN_USERNAME"),
+    turnCredential: opt("CHAT_TURN_CREDENTIAL"),
+  },
   sica: {
     url: opt("SICA_URL") ?? "https://sicacentercrm.com/ws/Service.svc/Recordings",
     token: opt("SICA_TOKEN"),

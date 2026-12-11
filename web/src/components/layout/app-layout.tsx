@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   Megaphone,
+  MessagesSquare,
   Menu,
   Search,
   Settings,
@@ -45,6 +46,7 @@ export const ADMIN_ITEMS: AdminItem[] = [
   { to: "/admin/ia", label: "Inteligencia artificial", icon: Sparkles, permission: "settings.manage" },
   { to: "/admin/configuracion", label: "Configuración", icon: Settings, permission: "settings.manage" },
   { to: "/admin/auditoria", label: "Auditoría", icon: FileClock, permission: "audit.view" },
+  { to: "/admin/chat", label: "Auditoría del chat", icon: MessagesSquare, permission: "audit.view" },
 ];
 
 const CRUMBS: Record<string, string> = {
@@ -55,6 +57,7 @@ const CRUMBS: Record<string, string> = {
   roles: "Roles y accesos",
   comunicados: "Publicar comunicados",
   auditoria: "Auditoría",
+  chat: "Auditoría del chat",
   ia: "Inteligencia artificial",
   configuracion: "Configuración",
 };

@@ -84,6 +84,14 @@ model User {
   postSeen      PostSeen[]
   mentionedIn   Post[]        @relation("PostMention")
   notifications Notification[]
+  // Chat
+  chatProfile     ChatProfile?
+  chatMemberships ChatMember[]
+  chatMessages    ChatMessage[]
+  chatCreated     ChatConversation[] @relation("ChatCreated")
+  chatPollVotes   ChatPollVote[]
+  chessAsWhite    ChessGame[]        @relation("ChessWhite")
+  chessAsBlack    ChessGame[]        @relation("ChessBlack")
 }
 
 /// Aviso de la campanita para una persona
@@ -924,4 +932,135 @@ model SalesExcludedAgent {
   agentKey  String   @id
   agent     String
   createdAt DateTime @default(now())
+}
+
+// ─── Chat del portal (la "bolita") ───────────────────────────────────────────
+// Todos pueden escribirse con todos. Los mensajes no se borran de verdad: quien los elimina deja de verlos,
+// pero el Administrador los sigue viendo en la auditoría del chat.
+
+/// Perfil de mensajería: estado, mensaje personal, lo que está escuchando y foto
+model ChatProfile {
+  userId     String    @id
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// AVAILABLE | BUSY | AWAY | INVISIBLE (invisible: aparece desconectado)
+  status     String    @default("AVAILABLE")
+  mood       String    @default("")
+  nowPlaying String    @default("")
+  avatarUrl  String?
+  sounds     Boolean   @default(true)
+  lastSeenAt DateTime?
+  updatedAt  DateTime  @updatedAt
+}
+
+/// Conversación de uno a uno (DIRECT) o grupal (GROUP)
+model ChatConversation {
+  id            String   @id @default(cuid())
+  kind          String   @default("DIRECT")
+  title         String?
+  /// Solo DIRECT: ids de las dos personas ordenados ("a:b"), para no duplicar la conversación
+  directKey     String?  @unique
+  createdById   String?
+  createdBy     User?    @relation("ChatCreated", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+  lastMessageAt DateTime @default(now())
+
+  members  ChatMember[]
+  messages ChatMessage[]
+  games    ChessGame[]
+
+  @@index([lastMessageAt])
+}
+
+model ChatMember {
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// OWNER (creó el grupo) | MEMBER
+  role           String           @default("MEMBER")
+  lastReadAt     DateTime         @default(now())
+  muted          Boolean          @default(false)
+  joinedAt       DateTime         @default(now())
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+/// kind: TEXT | IMAGE | AUDIO | VIDEO | FILE | BUZZ | POLL | CALL | CHESS | SYSTEM. meta: JSON con datos del tipo
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String?
+  sender         User?            @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  kind           String           @default("TEXT")
+  body           String           @default("")
+  fileKey        String?
+  fileName       String?
+  fileSize       Int?
+  fileMime       String?
+  meta           String           @default("{}")
+  /// Eliminado por quien lo envió: se oculta en el chat, se conserva para la auditoría
+  deletedAt      DateTime?
+  createdAt      DateTime         @default(now())
+
+  poll ChatPoll?
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model ChatPoll {
+  id        String           @id @default(cuid())
+  messageId String           @unique
+  message   ChatMessage      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  question  String
+  multiple  Boolean          @default(false)
+  closedAt  DateTime?
+  options   ChatPollOption[]
+  votes     ChatPollVote[]
+}
+
+model ChatPollOption {
+  id       String         @id @default(cuid())
+  pollId   String
+  poll     ChatPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  label    String
+  position Int            @default(0)
+  votes    ChatPollVote[]
+}
+
+model ChatPollVote {
+  pollId    String
+  poll      ChatPoll       @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  optionId  String
+  option    ChatPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+
+  @@id([optionId, userId])
+  @@index([pollId, userId])
+}
+
+/// Partida de ajedrez entre las dos personas de una conversación.
+/// status: INVITED | ACTIVE | CHECKMATE | STALEMATE | DRAW | RESIGNED | DECLINED
+model ChessGame {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  whiteId        String
+  white          User             @relation("ChessWhite", fields: [whiteId], references: [id], onDelete: Cascade)
+  blackId        String
+  black          User             @relation("ChessBlack", fields: [blackId], references: [id], onDelete: Cascade)
+  invitedById    String
+  fen            String           @default("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+  /// Jugadas en notación SAN separadas por espacio
+  moves          String           @default("")
+  status         String           @default("INVITED")
+  winnerId       String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([conversationId])
 }

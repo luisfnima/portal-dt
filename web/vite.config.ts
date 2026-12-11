@@ -9,7 +9,7 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
-      "/api": "http://localhost:4100",
+      "/api": { target: "http://localhost:4100", ws: true },
       "/uploads": "http://localhost:4100",
     },
   },

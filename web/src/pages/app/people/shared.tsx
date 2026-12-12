@@ -167,6 +167,17 @@ export function PersonActions({ person, compact, className }: { person: Pick<Per
   );
 }
 
+/** Portada de perfil: rojo de marca con el isotipo de fondo */
+export function ProfileCover({ className, children }: { className?: string; children?: React.ReactNode }) {
+  return (
+    <div className={cn("relative overflow-hidden bg-brand", className)}>
+      <img src="/isotipo-dark.png" alt="" aria-hidden className="absolute -top-10 -right-8 size-40 opacity-[0.16] mix-blend-luminosity" />
+      <span aria-hidden className="absolute -bottom-16 -left-10 size-40 rounded-full border-[18px] border-white/[0.07]" />
+      {children}
+    </div>
+  );
+}
+
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 /** "15 de marzo" a partir de "03-15" */

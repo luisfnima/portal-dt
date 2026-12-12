@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
-import { ArrowRight, ArrowUpRight, Cake, LayoutGrid, Megaphone, MessageCircle, Network, Star, Users } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { Activity, ArrowRight, ArrowUpRight, Cake, CalendarDays, CalendarPlus, LayoutGrid, ListPlus, ListTodo, Megaphone, MessageCircle, MessageCirclePlus, Network, Plus, Star, UserSearch, Users, Video, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
@@ -10,13 +10,16 @@ import type { Announcement, PortalModule, ZonePost } from "@/lib/types";
 import { ModuleIcon, moduleTint } from "@/lib/icons";
 import { groupBySection, useMyModules, useOpenModule } from "@/lib/modules";
 import { EmptyState } from "@/components/page";
-import { Badge, Card, Skeleton } from "@/components/ui/misc";
+import { Badge, Skeleton } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { cn, timeAgo } from "@/lib/utils";
 import { conversationName, messagePreview, useChat, useConversations } from "@/components/chat/chat-provider";
 import { PresenceAvatar } from "@/components/chat/presence-avatar";
-import { STATUS_META } from "@/components/chat/types";
 import { usePeople, type Person } from "./people/shared";
+import { PRIORITY_META, STATUS_LABEL, dueInfo, eventDay, eventTime, useMyTasks, useOverview, useUpcomingEvents } from "./workspace/data";
+import { AreaChart, Meter, Panel } from "./workspace/ui";
+import { EventRow } from "./calendar";
+import { EventDialog } from "./calendar/event-dialogs";
 
 const ZONE_EMOJI: Record<string, string> = { KUDOS: "🏆", POLL: "📊", EVENT: "📅", CHALLENGE: "🎯", NEWS: "📰", PHOTO: "📸" };
 import { LEVEL } from "./announcement-card";
@@ -166,13 +169,15 @@ type Celebrations = {
 
 const whenLabel = (inDays: number) => (inDays === 0 ? "Hoy" : inDays === 1 ? "Mañana" : `En ${inDays} días`);
 
-/** Inicio del espacio de trabajo: novedades, herramientas y, al costado, la gente (quién está, celebraciones, chats, equipo) */
+/** Inicio del espacio de trabajo: cifras del día, actividad, agenda, tareas, novedades y la gente */
 export function HomePage() {
   useDocumentTitle("Inicio");
   const { user } = useAuth();
   const { data: modules, isLoading } = useMyModules();
   const { data: welcome } = useQuery({ queryKey: ["settings", "app"], queryFn: () => api.get<{ welcomeMessage: string }>("/settings/app") });
   const { data: announcements } = useQuery({ queryKey: ["portal", "announcements"], queryFn: () => api.get<Announcement[]>("/portal/announcements") });
+  const [eventOpen, setEventOpen] = React.useState(false);
+  const navigate = useNavigate();
 
   const list = modules ?? [];
   const quick = [...list.filter((m) => m.favorite), ...list.filter((m) => !m.favorite && m.uses30d > 0).sort((a, b) => b.uses30d - a.uses30d)].slice(0, 6);
@@ -181,7 +186,7 @@ export function HomePage() {
   const firstName = user?.name.split(" ")[0];
 
   return (
-    <div className="grid gap-8">
+    <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid gap-1">
           <p className="text-13 text-muted-foreground first-letter:uppercase">{today()}</p>
@@ -190,79 +195,343 @@ export function HomePage() {
           </h1>
           {welcome?.welcomeMessage && <p className="max-w-2xl text-sm text-muted-foreground">{welcome.welcomeMessage}</p>}
         </div>
-        {user && (
-          <div className="flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-13 shadow-xs">
-            <span className="size-2 rounded-full" style={{ background: user.role.color }} />
-            <span className="font-medium">{user.role.name}</span>
-            {user.area && <span className="text-muted-foreground">· {user.area}</span>}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {user && (
+            <span className="mr-1 hidden items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-13 sm:flex">
+              <span className="size-2 rounded-full" style={{ background: user.role.color }} />
+              <span className="font-medium">{user.position || user.role.name}</span>
+              {user.area && <span className="text-muted-foreground">· {user.area}</span>}
+            </span>
+          )}
+          <Button variant="outline" onClick={() => setEventOpen(true)}>
+            <CalendarPlus /> Agendar
+          </Button>
+          <Button onClick={() => navigate("/app/tareas?nueva=1")}>
+            <Plus /> Nueva tarea
+          </Button>
+        </div>
       </div>
 
       {announcements && announcements.length > 0 && <AnnouncementStrip items={announcements} allKey={allAnnouncements} />}
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="grid min-w-0 gap-8">
-          {quick.length > 0 && (
-            <section className="grid gap-2.5">
-              <h2 className="text-13 font-medium text-muted-foreground">Accesos rápidos</h2>
-              <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-                {quick.map((m) => (
-                  <QuickChip key={m.id} m={m} />
+      <KpiRow />
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <ActivityPanel className="lg:col-span-8" />
+        <QuickActions className="lg:col-span-4" zoneKey={zoneModule?.key} onSchedule={() => setEventOpen(true)} />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
+        <UpcomingPanel onSchedule={() => setEventOpen(true)} />
+        <MyTasksPanel />
+        <TeamUpdates zoneKey={zoneModule?.key} announcementsKey={allAnnouncements} announcements={announcements ?? []} />
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+        <OnlineNow />
+        <CelebrationsCard />
+        <MyTeam />
+        <RecentChats />
+      </div>
+
+      <section className="grid gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-base font-semibold tracking-tight">Tus herramientas</h2>
+          <span className="text-13 text-muted-foreground tabular-nums">{list.length}</span>
+        </div>
+        {quick.length > 0 && (
+          <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            {quick.map((m) => (
+              <QuickChip key={m.id} m={m} />
+            ))}
+          </div>
+        )}
+        {isLoading ? (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="aspect-[4/3] rounded-2xl" />
+            ))}
+          </div>
+        ) : list.length ? (
+          groupBySection(list).map(({ section, items }) => (
+            <div key={section} className="grid gap-3">
+              <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{section}</p>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                {items.map((m) => (
+                  <ModuleTile key={m.id} m={m} />
                 ))}
               </div>
-            </section>
-          )}
-
-          {zoneModule && <ZoneFeed moduleKey={zoneModule.key} />}
-
-          {isLoading ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="aspect-[4/3] rounded-2xl" />
-              ))}
             </div>
-          ) : list.length ? (
-            groupBySection(list).map(({ section, items }) => (
-              <section key={section} className="grid gap-3">
-                <div className="flex items-baseline gap-3">
-                  <h2 className="text-base font-semibold tracking-tight">{section}</h2>
-                  <span className="text-13 text-muted-foreground tabular-nums">{items.length}</span>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
-                  {items.map((m) => (
-                    <ModuleTile key={m.id} m={m} />
-                  ))}
-                </div>
-              </section>
-            ))
-          ) : (
-            <EmptyState icon={LayoutGrid} title="Aún no tienes módulos asignados" description="Pide al administrador que te habilite las herramientas que necesitas." />
-          )}
-        </div>
+          ))
+        ) : (
+          <EmptyState icon={LayoutGrid} title="Aún no tienes módulos asignados" description="Pide al administrador que te habilite las herramientas que necesitas." />
+        )}
+      </section>
 
-        <aside className="grid gap-5 xl:sticky xl:top-24">
-          <MeCard />
-          <OnlineNow />
-          <CelebrationsCard />
-          <RecentChats />
-          <MyTeam />
-        </aside>
-      </div>
+      <EventDialog open={eventOpen} onOpenChange={setEventOpen} onSaved={(id) => navigate(`/app/calendario?evento=${id}`)} />
     </div>
   );
 }
 
-function SideCard({ title, icon: Icon, action, children }: { title: string; icon: React.ElementType; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <Card className="p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <Icon className="size-4 text-brand" />
-        <h2 className="flex-1 text-sm font-semibold">{title}</h2>
-        {action}
+// ─── Cifras del día ───────────────────────────────────────────────────────────
+
+function Kpi({ label, value, total, icon: Icon, meter, hint, to }: { label: string; value: React.ReactNode; total?: React.ReactNode; icon: React.ElementType; meter?: number; hint?: React.ReactNode; to?: string }) {
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-13 text-muted-foreground">{label}</p>
+        <span className="grid size-8 place-items-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-brand group-hover:text-white">
+          <Icon className="size-4" />
+        </span>
       </div>
+      <p className="mt-1 text-[30px] leading-none font-semibold tracking-tight tabular-nums">
+        {value}
+        {total !== undefined && <span className="text-lg font-medium text-muted-foreground">/{total}</span>}
+      </p>
+      {meter !== undefined && <Meter value={meter} className="mt-4" />}
+      {hint && <p className={cn("text-xs text-muted-foreground", meter === undefined ? "mt-4" : "mt-2")}>{hint}</p>}
+    </>
+  );
+  const cls = "group flex flex-col rounded-2xl border bg-card p-5 shadow-xs transition-[border-color,box-shadow]";
+  return to ? (
+    <Link to={to} className={cn(cls, "hover:border-foreground/15 hover:shadow-md")}>
+      {body}
+    </Link>
+  ) : (
+    <div className={cls}>{body}</div>
+  );
+}
+
+function KpiRow() {
+  const { data } = useOverview();
+  const { data: conversations } = useConversations();
+  const { data: upcoming } = useUpcomingEvents();
+  const unread = (conversations ?? []).reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
+  const unreadChats = (conversations ?? []).filter((c) => !c.muted && c.unread > 0).length;
+  if (!data) {
+    return (
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-[136px] rounded-2xl" />
+        ))}
+      </div>
+    );
+  }
+  const t = data.tasks;
+  const next = upcoming?.find((e) => Date.parse(e.endsAt) >= Date.now());
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Kpi label="Conectados ahora" value={data.online} total={data.people} icon={Users} meter={data.people ? (data.online / data.people) * 100 : 0} hint={`${Math.round(data.people ? (data.online / data.people) * 100 : 0)}% del equipo en línea`} to="/app/personas" />
+      <Kpi
+        label="Mis tareas pendientes"
+        value={t.open}
+        icon={ListTodo}
+        meter={t.open + t.doneThisWeek ? (t.doneThisWeek / (t.open + t.doneThisWeek)) * 100 : 0}
+        hint={t.overdue ? <span className="font-medium text-brand">{t.overdue} vencidas · revísalas hoy</span> : `${t.doneThisWeek} completadas esta semana`}
+        to="/app/tareas"
+      />
+      <Kpi label="Mensajes sin leer" value={unread} icon={MessageCircle} hint={unread ? `En ${unreadChats} ${unreadChats === 1 ? "conversación" : "conversaciones"}` : "Estás al día"} to="/app/chat" />
+      <Kpi
+        label="Agenda de hoy"
+        value={data.eventsToday}
+        icon={CalendarDays}
+        hint={next ? <span className="truncate">Próximo: {eventDay(next.startsAt) === "Hoy" ? eventTime(next).slice(0, 5) : eventDay(next.startsAt)} · {next.title}</span> : "Sin eventos próximos"}
+        to="/app/calendario"
+      />
+    </div>
+  );
+}
+
+function ActivityPanel({ className }: { className?: string }) {
+  const { data } = useOverview();
+  const series = (data?.activity ?? []).map((d) => ({ date: d.date, value: d.messages + d.tasks + d.posts }));
+  const total = series.reduce((n, d) => n + d.value, 0);
+  const dayFmt = new Intl.DateTimeFormat("es-PE", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
+  return (
+    <Panel
+      title="Actividad de la semana"
+      icon={Activity}
+      className={className}
+      action={<span className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground tabular-nums">{total} acciones · 7 días</span>}
+    >
+      {data ? (
+        <AreaChart
+          data={series}
+          height={190}
+          detail={(i) => {
+            const d = data.activity[i]!;
+            return (
+              <div className="grid gap-1">
+                <p className="font-semibold first-letter:uppercase">{dayFmt.format(new Date(`${d.date}T12:00:00Z`))}</p>
+                <p className="flex justify-between gap-4 text-muted-foreground">
+                  Mensajes <span className="font-medium text-foreground tabular-nums">{d.messages}</span>
+                </p>
+                <p className="flex justify-between gap-4 text-muted-foreground">
+                  Tareas completadas <span className="font-medium text-foreground tabular-nums">{d.tasks}</span>
+                </p>
+                <p className="flex justify-between gap-4 text-muted-foreground">
+                  Publicaciones <span className="font-medium text-foreground tabular-nums">{d.posts}</span>
+                </p>
+              </div>
+            );
+          }}
+        />
+      ) : (
+        <Skeleton className="h-[210px]" />
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">Mensajes del chat, tareas completadas y publicaciones de toda la empresa. Solo cantidades: nunca el contenido.</p>
+    </Panel>
+  );
+}
+
+function QuickActions({ className, zoneKey, onSchedule }: { className?: string; zoneKey?: string; onSchedule: () => void }) {
+  const navigate = useNavigate();
+  const { setPanelOpen } = useChat();
+  const actions: { label: string; icon: React.ElementType; run: () => void }[] = [
+    { label: "Nuevo mensaje", icon: MessageCirclePlus, run: () => setPanelOpen(true) },
+    { label: "Nueva tarea", icon: ListPlus, run: () => navigate("/app/tareas?nueva=1") },
+    { label: "Agendar reunión", icon: CalendarPlus, run: onSchedule },
+    { label: "Llamada grupal", icon: Video, run: () => navigate("/app/chat") },
+    { label: "Buscar persona", icon: UserSearch, run: () => navigate("/app/personas") },
+    zoneKey ? { label: "Publicar en DreamZone", icon: Megaphone, run: () => navigate(`/app/m/${zoneKey}`) } : { label: "Organigrama", icon: Network, run: () => navigate("/app/organigrama") },
+  ];
+  return (
+    <Panel title="Acciones rápidas" icon={Zap} className={className}>
+      <div className="grid grid-cols-2 gap-2.5">
+        {actions.map((a) => (
+          <button
+            key={a.label}
+            type="button"
+            onClick={a.run}
+            className="flex min-h-[72px] flex-col items-start justify-between gap-2 rounded-xl bg-brand p-3 text-left text-13 font-semibold text-white shadow-[0_8px_20px_-12px_color-mix(in_oklab,var(--brand)_80%,transparent)] transition-[transform,background] hover:-translate-y-0.5 hover:bg-brand/90 active:translate-y-0"
+          >
+            <a.icon className="size-[18px]" />
+            {a.label}
+          </button>
+        ))}
+      </div>
+    </Panel>
+  );
+}
+
+function UpcomingPanel({ onSchedule }: { onSchedule: () => void }) {
+  const { data } = useUpcomingEvents();
+  const navigate = useNavigate();
+  return (
+    <Panel title="Próximas reuniones" icon={CalendarDays} action={<SeeAll to="/app/calendario">Calendario</SeeAll>}>
+      {data?.length ? (
+        <ul className="grid gap-2">
+          {data.slice(0, 4).map((e) => (
+            <EventRow key={e.id} e={e} showDay onOpen={() => navigate(`/app/calendario?evento=${e.id}`)} />
+          ))}
+        </ul>
+      ) : data ? (
+        <div className="grid justify-items-center gap-3 rounded-xl border border-dashed px-4 py-8 text-center">
+          <p className="text-13 text-muted-foreground">No tienes reuniones próximas.</p>
+          <Button size="sm" variant="outline" onClick={onSchedule}>
+            <CalendarPlus /> Agendar una
+          </Button>
+        </div>
+      ) : (
+        <Skeleton className="h-40" />
+      )}
+    </Panel>
+  );
+}
+
+function MyTasksPanel() {
+  const { data } = useMyTasks();
+  const navigate = useNavigate();
+  return (
+    <Panel title="Mis tareas" icon={ListTodo} action={<SeeAll to="/app/tareas">Tablero</SeeAll>}>
+      {data?.length ? (
+        <ul className="grid gap-1">
+          {data.slice(0, 6).map((t) => {
+            const due = dueInfo(t.dueDate);
+            const prio = PRIORITY_META[t.priority];
+            const steps = t.checklist.length;
+            return (
+              <li key={t.id}>
+                <button type="button" onClick={() => navigate(`/app/tareas?tablero=${t.board.id}&tarea=${t.id}`)} className="grid w-full gap-1.5 rounded-xl px-2.5 py-2 text-left hover:bg-accent/60">
+                  <span className="flex items-center gap-2">
+                    <span className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold", prio.className)}>{prio.label}</span>
+                    <span className="truncate text-13 font-medium">{t.title}</span>
+                  </span>
+                  <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                    <span className="truncate">
+                      {t.board.name} · {STATUS_LABEL[t.status]}
+                    </span>
+                    {steps > 0 && <Meter value={(t.checklist.filter((c) => c.done).length / steps) * 100} className="w-14 shrink-0" />}
+                    {due && <span className={cn("ml-auto shrink-0", due.overdue && "font-semibold text-brand", due.soon && "font-medium text-warning")}>{due.label}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : data ? (
+        <div className="grid justify-items-center gap-3 rounded-xl border border-dashed px-4 py-8 text-center">
+          <p className="text-13 text-muted-foreground">No tienes tareas asignadas.</p>
+          <Button size="sm" variant="outline" onClick={() => navigate("/app/tareas")}>
+            Ver tableros
+          </Button>
+        </div>
+      ) : (
+        <Skeleton className="h-40" />
+      )}
+    </Panel>
+  );
+}
+
+/** Lo último de la empresa: comunicados y DreamZone */
+function TeamUpdates({ zoneKey, announcementsKey, announcements }: { zoneKey?: string; announcementsKey?: string; announcements: Announcement[] }) {
+  const { data: posts } = useQuery({ queryKey: ["zone", "posts", "home"], queryFn: () => api.get<ZonePost[]>("/zone/posts"), staleTime: 2 * 60_000, retry: false, enabled: !!zoneKey });
+  const rows = [
+    ...announcements.slice(0, 2).map((a) => ({ id: `a-${a.id}`, emoji: "📣", title: a.title, meta: `Comunicado · ${timeAgo(a.publishedAt)}`, to: announcementsKey ? `/app/m/${announcementsKey}` : undefined, image: null as string | null })),
+    ...(posts ?? [])
+      .filter((p) => p.active)
+      .slice(0, 4)
+      .map((p) => ({ id: `p-${p.id}`, emoji: ZONE_EMOJI[p.kind] ?? "📣", title: p.title, meta: `${p.author ?? "DreamTeam"} · ${timeAgo(p.publishedAt)}${p.comments ? ` · ${p.comments} comentarios` : ""}`, to: zoneKey ? `/app/m/${zoneKey}` : undefined, image: p.imageUrl })),
+  ].slice(0, 5);
+  return (
+    <Panel title="Novedades del equipo" icon={Megaphone} action={zoneKey ? <SeeAll to={`/app/m/${zoneKey}`}>DreamZone</SeeAll> : undefined}>
+      {rows.length ? (
+        <ul className="grid gap-1">
+          {rows.map((r) => {
+            const inner = (
+              <>
+                {r.image ? <img src={r.image} alt="" className="size-10 shrink-0 rounded-lg object-cover" /> : <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-lg">{r.emoji}</span>}
+                <span className="grid min-w-0 flex-1">
+                  <span className="truncate text-13 font-medium">{r.title}</span>
+                  <span className="truncate text-[11px] text-muted-foreground">{r.meta}</span>
+                </span>
+              </>
+            );
+            return (
+              <li key={r.id}>
+                {r.to ? (
+                  <Link to={r.to} className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-accent/60">
+                    {inner}
+                  </Link>
+                ) : (
+                  <div className="flex items-center gap-3 px-2 py-1.5">{inner}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="rounded-xl border border-dashed px-4 py-8 text-center text-13 text-muted-foreground">Sin novedades por ahora.</p>
+      )}
+    </Panel>
+  );
+}
+
+function SideCard({ title, icon, action, children }: { title: string; icon: React.ElementType; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Panel title={title} icon={icon} action={action}>
       {children}
-    </Card>
+    </Panel>
   );
 }
 
@@ -271,39 +540,6 @@ const SeeAll = ({ to, children = "Ver todo" }: { to: string; children?: React.Re
     {children}
   </Link>
 );
-
-/** Mi tarjeta: foto, cargo y estado del chat (se cambia desde la bolita) */
-function MeCard() {
-  const { user } = useAuth();
-  const { me } = useChat();
-  const { setPanelOpen } = useChat();
-  if (!user || !me) return null;
-  const status = me.profile.status === "INVISIBLE" ? "INVISIBLE" : me.profile.status;
-  return (
-    <Card className="overflow-hidden">
-      <div className="relative h-14 overflow-hidden bg-[#0A0A0A]">
-        <img src="/isotipo-dark.png" alt="" aria-hidden className="absolute -top-6 -right-4 size-24 opacity-[0.08]" />
-      </div>
-      <div className="-mt-7 px-4">
-        <PresenceAvatar name={user.name} avatarUrl={me.profile.avatarUrl} status={status} size="lg" className="[&>img]:ring-4 [&>img]:ring-card [&>span:first-child]:ring-4 [&>span:first-child]:ring-card" />
-      </div>
-      <div className="grid gap-0.5 px-4 pt-2 pb-4">
-        <div className="flex items-baseline gap-2">
-          <p className="min-w-0 flex-1 truncate text-sm font-semibold">{user.name}</p>
-          <Link to={`/app/personas/${user.id}`} className="shrink-0 text-xs font-medium text-muted-foreground hover:text-brand">
-            Ver mi perfil
-          </Link>
-        </div>
-        <p className="truncate text-xs text-muted-foreground">{[user.position || user.role.name, user.area].filter(Boolean).join(" · ")}</p>
-        <button type="button" onClick={() => setPanelOpen(true)} className="mt-2 inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs hover:bg-accent" title="Cambiar estado">
-          <span className={cn("size-2 rounded-full", STATUS_META[status].dot)} />
-          {STATUS_META[status].label}
-          {me.profile.mood && <span className="max-w-40 truncate text-muted-foreground">· {me.profile.mood}</span>}
-        </button>
-      </div>
-    </Card>
-  );
-}
 
 function OnlineNow() {
   const { contactsById, openDirect } = useChat();
@@ -442,44 +678,5 @@ function MyTeam() {
         </>
       )}
     </SideCard>
-  );
-}
-
-/** Lo último de DreamZone (si la persona tiene el módulo) */
-function ZoneFeed({ moduleKey }: { moduleKey: string }) {
-  const { data: posts } = useQuery({ queryKey: ["zone", "posts", "home"], queryFn: () => api.get<ZonePost[]>("/zone/posts"), staleTime: 2 * 60_000, retry: false });
-  const latest = (posts ?? []).filter((p) => p.active).slice(0, 3);
-  if (!latest.length) return null;
-  return (
-    <section className="grid gap-3">
-      <div className="flex items-baseline gap-3">
-        <h2 className="text-base font-semibold tracking-tight">Novedades de DreamZone</h2>
-        <Link to={`/app/m/${moduleKey}`} className="ml-auto text-13 font-medium text-brand hover:underline">
-          Ver el muro
-        </Link>
-      </div>
-      <div className="grid gap-3 md:grid-cols-3">
-        {latest.map((p) => (
-          <Link key={p.id} to={`/app/m/${moduleKey}`} className="group flex flex-col overflow-hidden rounded-xl border bg-card shadow-xs transition-shadow hover:shadow-md">
-            {p.imageUrl ? (
-              <img src={p.imageUrl} alt="" loading="lazy" className="aspect-[16/9] w-full object-cover" />
-            ) : (
-              <div className="relative grid aspect-[16/9] place-items-center overflow-hidden bg-[#0A0A0A] text-3xl">
-                <img src="/isotipo-dark.png" alt="" aria-hidden className="absolute -right-6 -bottom-6 size-28 opacity-[0.08]" />
-                {ZONE_EMOJI[p.kind] ?? "📣"}
-              </div>
-            )}
-            <div className="grid flex-1 gap-1 p-3">
-              <p className="line-clamp-2 text-13 font-semibold group-hover:text-brand">{p.title}</p>
-              {p.body && <p className="line-clamp-2 text-xs text-muted-foreground">{p.body}</p>}
-              <p className="mt-auto pt-1.5 text-[11px] text-muted-foreground">
-                {p.author ?? "DreamTeam"} · {timeAgo(p.publishedAt)}
-                {p.comments > 0 && ` · ${p.comments} comentarios`}
-              </p>
-            </div>
-          </Link>
-        ))}
-      </div>
-    </section>
   );
 }

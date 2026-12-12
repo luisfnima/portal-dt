@@ -4,6 +4,7 @@
 -- + chat del portal de feature/chat-portal (diciembre 2026): 8 tablas nuevas "Chat…" y "ChessGame"
 -- + espacio de trabajo (Personas, perfil, organigrama): 4 columnas nuevas en "User"
 -- + chat: canales abiertos, respuestas a mensajes y reacciones (tabla "ChatReaction")
+-- + espacio de trabajo: tareas (tablero Kanban) y calendario (7 tablas nuevas)
 --
 -- Cómo usarlo (pgAdmin): abrir la base del portal → Query Tool → pegar todo → Ejecutar (F5).
 --  · Hacer un backup antes.
@@ -354,6 +355,147 @@ BEGIN
   END IF;
 END $$;
 
+-- ── Tareas (tablero Kanban) y Calendario ──
+CREATE TABLE IF NOT EXISTS "TaskBoard" (
+    "id" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "isPublic" BOOLEAN NOT NULL DEFAULT true,
+    "archived" BOOLEAN NOT NULL DEFAULT false,
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "TaskBoard_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE IF NOT EXISTS "TaskBoardMember" (
+    "boardId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "TaskBoardMember_pkey" PRIMARY KEY ("boardId","userId")
+);
+
+CREATE TABLE IF NOT EXISTS "Task" (
+    "id" TEXT NOT NULL,
+    "boardId" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "status" TEXT NOT NULL DEFAULT 'TODO',
+    "priority" TEXT NOT NULL DEFAULT 'MEDIUM',
+    "position" DOUBLE PRECISION NOT NULL DEFAULT 0,
+    "dueDate" DATE,
+    "labels" TEXT NOT NULL DEFAULT '[]',
+    "checklist" TEXT NOT NULL DEFAULT '[]',
+    "completedAt" TIMESTAMP(3),
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Task_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE IF NOT EXISTS "TaskAssignee" (
+    "taskId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+
+    CONSTRAINT "TaskAssignee_pkey" PRIMARY KEY ("taskId","userId")
+);
+
+CREATE TABLE IF NOT EXISTS "TaskComment" (
+    "id" TEXT NOT NULL,
+    "taskId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "body" TEXT NOT NULL,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "TaskComment_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE IF NOT EXISTS "CalendarEvent" (
+    "id" TEXT NOT NULL,
+    "title" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "location" TEXT NOT NULL DEFAULT '',
+    "kind" TEXT NOT NULL DEFAULT 'MEETING',
+    "startsAt" TIMESTAMP(3) NOT NULL,
+    "endsAt" TIMESTAMP(3) NOT NULL,
+    "allDay" BOOLEAN NOT NULL DEFAULT false,
+    "isPublic" BOOLEAN NOT NULL DEFAULT false,
+    "conversationId" TEXT,
+    "createdById" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "CalendarEvent_pkey" PRIMARY KEY ("id")
+);
+
+CREATE TABLE IF NOT EXISTS "CalendarAttendee" (
+    "eventId" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "response" TEXT NOT NULL DEFAULT 'PENDING',
+
+    CONSTRAINT "CalendarAttendee_pkey" PRIMARY KEY ("eventId","userId")
+);
+
+CREATE INDEX IF NOT EXISTS "TaskBoardMember_userId_idx" ON "TaskBoardMember"("userId");
+
+CREATE INDEX IF NOT EXISTS "Task_boardId_status_position_idx" ON "Task"("boardId", "status", "position");
+
+CREATE INDEX IF NOT EXISTS "Task_completedAt_idx" ON "Task"("completedAt");
+
+CREATE INDEX IF NOT EXISTS "TaskAssignee_userId_idx" ON "TaskAssignee"("userId");
+
+CREATE INDEX IF NOT EXISTS "TaskComment_taskId_createdAt_idx" ON "TaskComment"("taskId", "createdAt");
+
+CREATE INDEX IF NOT EXISTS "CalendarEvent_startsAt_idx" ON "CalendarEvent"("startsAt");
+
+CREATE INDEX IF NOT EXISTS "CalendarAttendee_userId_idx" ON "CalendarAttendee"("userId");
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'TaskBoard_createdById_fkey') THEN
+    ALTER TABLE "TaskBoard" ADD CONSTRAINT "TaskBoard_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'TaskBoardMember_boardId_fkey') THEN
+    ALTER TABLE "TaskBoardMember" ADD CONSTRAINT "TaskBoardMember_boardId_fkey" FOREIGN KEY ("boardId") REFERENCES "TaskBoard"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'TaskBoardMember_userId_fkey') THEN
+    ALTER TABLE "TaskBoardMember" ADD CONSTRAINT "TaskBoardMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Task_boardId_fkey') THEN
+    ALTER TABLE "Task" ADD CONSTRAINT "Task_boardId_fkey" FOREIGN KEY ("boardId") REFERENCES "TaskBoard"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Task_createdById_fkey') THEN
+    ALTER TABLE "Task" ADD CONSTRAINT "Task_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'TaskAssignee_taskId_fkey') THEN
+    ALTER TABLE "TaskAssignee" ADD CONSTRAINT "TaskAssignee_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "Task"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'TaskAssignee_userId_fkey') THEN
+    ALTER TABLE "TaskAssignee" ADD CONSTRAINT "TaskAssignee_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'TaskComment_taskId_fkey') THEN
+    ALTER TABLE "TaskComment" ADD CONSTRAINT "TaskComment_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES "Task"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'TaskComment_userId_fkey') THEN
+    ALTER TABLE "TaskComment" ADD CONSTRAINT "TaskComment_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'CalendarEvent_conversationId_fkey') THEN
+    ALTER TABLE "CalendarEvent" ADD CONSTRAINT "CalendarEvent_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "ChatConversation"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'CalendarEvent_createdById_fkey') THEN
+    ALTER TABLE "CalendarEvent" ADD CONSTRAINT "CalendarEvent_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'CalendarAttendee_eventId_fkey') THEN
+    ALTER TABLE "CalendarAttendee" ADD CONSTRAINT "CalendarAttendee_eventId_fkey" FOREIGN KEY ("eventId") REFERENCES "CalendarEvent"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'CalendarAttendee_userId_fkey') THEN
+    ALTER TABLE "CalendarAttendee" ADD CONSTRAINT "CalendarAttendee_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+  END IF;
+END $$;
+
 -- ── Dueño de las tablas nuevas ──
 -- Las tablas quedan a nombre del mismo usuario dueño de "User" (el que usa el portal),
 -- aunque este script se ejecute desde pgAdmin con otro usuario.
@@ -364,7 +506,8 @@ DECLARE
 BEGIN
   SELECT tableowner INTO dueno FROM pg_tables WHERE schemaname = 'public' AND tablename = 'User';
   FOREACH t IN ARRAY ARRAY['SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent',
-                           'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame','ChatReaction'] LOOP
+                           'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame','ChatReaction',
+                           'TaskBoard','TaskBoardMember','Task','TaskAssignee','TaskComment','CalendarEvent','CalendarAttendee'] LOOP
     EXECUTE format('ALTER TABLE public.%I OWNER TO %I', t, dueno);
   END LOOP;
   RAISE NOTICE 'Tablas nuevas asignadas a %', dueno;
@@ -372,8 +515,9 @@ END $$;
 
 COMMIT;
 
--- Comprobación (opcional): debe listar las 18 tablas con el mismo dueño que "User".
+-- Comprobación (opcional): debe listar las 25 tablas con el mismo dueño que "User".
 -- SELECT tablename, tableowner FROM pg_tables
 -- WHERE schemaname = 'public' AND tablename IN ('User','SicaUsage','SicaAgentDay','SicaDay','SicaSaleCall','CrmSale','SalesTarget','SalesAverage','SalesDailyTarget','SalesExcludedAgent',
---   'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame','ChatReaction')
+--   'ChatProfile','ChatConversation','ChatMember','ChatMessage','ChatPoll','ChatPollOption','ChatPollVote','ChessGame','ChatReaction',
+--   'TaskBoard','TaskBoardMember','Task','TaskAssignee','TaskComment','CalendarEvent','CalendarAttendee')
 -- ORDER BY tablename;

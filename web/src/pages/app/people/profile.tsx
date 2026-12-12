@@ -30,7 +30,7 @@ import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader } from "@/comp
 import { cn } from "@/lib/utils";
 import { PresenceAvatar } from "@/components/chat/presence-avatar";
 import { CHAT_KEYS } from "@/components/chat/chat-provider";
-import { PEOPLE_KEY, PersonActions, RoleBadge, StatusLine, birthdayLabel, tenure, useLivePresence, type Person, type PersonProfile } from "./shared";
+import { PEOPLE_KEY, PersonActions, ProfileCover, RoleBadge, StatusLine, birthdayLabel, tenure, useLivePresence, type Person, type PersonProfile } from "./shared";
 
 const dateFmt = new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "long", year: "numeric" });
 const relFmt = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
@@ -84,11 +84,10 @@ export function ProfilePage() {
       </Link>
 
       {/* Portada */}
-      <Card className="overflow-hidden">
-        <div className="relative h-28 overflow-hidden bg-[#0A0A0A] sm:h-32">
-          <img src="/isotipo-dark.png" alt="" aria-hidden className="absolute -top-10 right-6 size-52 opacity-[0.07]" />
-          <img src="/logo-dark.png" alt="" aria-hidden className="absolute bottom-4 left-6 h-5 opacity-40 sm:left-auto sm:right-8" />
-        </div>
+      <Card className="overflow-hidden rounded-2xl">
+        <ProfileCover className="h-32 sm:h-40">
+          <img src="/logo-dark.png" alt="" aria-hidden className="absolute right-6 bottom-4 h-5 opacity-60 sm:right-8" />
+        </ProfileCover>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-4 px-5 pb-5 sm:px-7">
           <PresenceAvatar
             name={p.name}

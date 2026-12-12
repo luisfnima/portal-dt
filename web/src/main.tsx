@@ -28,6 +28,8 @@ const ChatPage = lazyPage(() => import("@/pages/app/chat-page"), "ChatPage");
 const PeoplePage = lazyPage(() => import("@/pages/app/people"), "PeoplePage");
 const ProfilePage = lazyPage(() => import("@/pages/app/people/profile"), "ProfilePage");
 const OrgChartPage = lazyPage(() => import("@/pages/app/people/org-chart"), "OrgChartPage");
+const TasksPage = lazyPage(() => import("@/pages/app/tasks"), "TasksPage");
+const CalendarPage = lazyPage(() => import("@/pages/app/calendar"), "CalendarPage");
 
 /** Tras actualizar el portal, una pestaña abierta puede pedir archivos que ya no existen: se recarga (como mucho una vez por minuto) */
 window.addEventListener("vite:preloadError", (event) => {
@@ -83,6 +85,8 @@ function AppRoutes() {
         <Route path="/app/personas" element={<PeoplePage />} />
         <Route path="/app/personas/:id" element={<ProfilePage />} />
         <Route path="/app/organigrama" element={<OrgChartPage />} />
+        <Route path="/app/tareas" element={<TasksPage />} />
+        <Route path="/app/calendario" element={<CalendarPage />} />
         <Route path="/admin" element={<PermissionGate permission="dashboard.view"><AdminDashboardPage /></PermissionGate>} />
         <Route path="/admin/modulos" element={<PermissionGate permission="modules.manage"><ModulesPage /></PermissionGate>} />
         <Route path="/admin/usuarios" element={<PermissionGate permission="users.manage"><UsersPage /></PermissionGate>} />

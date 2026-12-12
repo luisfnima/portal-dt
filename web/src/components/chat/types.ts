@@ -119,7 +119,9 @@ export type ChatEvent =
   | { type: "room.peer"; conversationId: string; userId: string; joined: boolean }
   | { type: "room.signal"; conversationId: string; from: string; data: { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }
   | { type: "room.kicked"; conversationId: string; reason: string }
-  | { type: "room.error"; message: string };
+  | { type: "room.error"; message: string }
+  | { type: "tasks.changed"; boardId: string }
+  | { type: "calendar.changed" };
 
 export const STATUS_META: Record<PresenceStatus | "INVISIBLE", { label: string; dot: string }> = {
   AVAILABLE: { label: "Disponible", dot: "bg-success" },

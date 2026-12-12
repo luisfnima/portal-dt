@@ -3,20 +3,24 @@ import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react
 import { PageSuspense } from "@/lib/lazy-page";
 import {
   ArrowUpRight,
+  CalendarDays,
   ChevronRight,
   FileClock,
   Home,
+  KanbanSquare,
   LayoutDashboard,
   LayoutGrid,
   Megaphone,
   MessageCircle,
   MessagesSquare,
   Menu,
+  Moon,
   Network,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
+  Sun,
   UserCog,
   Users,
   X,
@@ -30,11 +34,13 @@ import { MODULE_SUBPAGES, SUBPAGE_PARAM, groupBySection, useMyModules, useOpenMo
 import { NoAccess } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { BrandMark, Clocks } from "./brand";
-import { ThemeToggle, UserMenu } from "./user-menu";
+import { BrandMark, Clocks, Isotipo } from "./brand";
+import { UserMenu } from "./user-menu";
+import { useTheme } from "@/providers/branding";
 import { NotificationBell } from "./notification-bell";
 import { useChat, useConversations } from "@/components/chat/chat-provider";
 import { PresenceAvatar } from "@/components/chat/presence-avatar";
+import { useWorkspaceLive } from "@/pages/app/workspace/data";
 
 type AdminItem = { to: string; label: string; icon: LucideIcon; permission: Permission; end?: boolean };
 
@@ -66,6 +72,8 @@ const CRUMBS: Record<string, string> = {
   chat: "Chat",
   personas: "Personas",
   organigrama: "Organigrama",
+  tareas: "Tareas",
+  calendario: "Calendario",
   ia: "Inteligencia artificial",
   configuracion: "Configuración",
 };
@@ -83,12 +91,12 @@ export function PermissionGate({ permission, children }: { permission: Permissio
 
 const navClass = (isActive: boolean) =>
   cn(
-    "group flex h-9 items-center gap-3 rounded-md px-3 text-13 font-medium transition-colors",
-    isActive ? "bg-sidebar-accent text-white" : "hover:bg-sidebar-accent/60 hover:text-white",
+    "group flex h-9 items-center gap-3 rounded-lg px-3 text-13 font-medium transition-colors",
+    isActive ? "bg-sidebar-accent text-white" : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-white",
   );
 
 function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <p className="mb-2 px-3 text-[11px] font-medium tracking-wider text-sidebar-muted uppercase">{children}</p>;
+  return <p className="mb-1.5 px-3 text-[11px] font-medium tracking-wider text-sidebar-muted uppercase">{children}</p>;
 }
 
 function ModuleNavItem({ module, onNavigate }: { module: PortalModule; onNavigate?: () => void }) {
@@ -112,7 +120,6 @@ function ModuleNavItem({ module, onNavigate }: { module: PortalModule; onNavigat
           <ModuleIcon name={module.icon} className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground")} />
           <span className="flex-1 truncate">{module.name}</span>
         </button>
-        {/* Subnivel: una línea guía a la izquierda y cada subpágina indentada */}
         <ul className="mt-0.5 ml-5 grid gap-0.5 border-l border-sidebar-border pl-2">
           {subpages.map((s) => {
             const subActive = isActive && currentSub === s.key;
@@ -158,27 +165,78 @@ function ModuleNavItem({ module, onNavigate }: { module: PortalModule; onNavigat
 }
 
 /** Espacio de trabajo: lo que todos usan a diario, antes de las herramientas */
-const WORKSPACE_ITEMS: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
+export const WORKSPACE_ITEMS: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
   { to: "/app", label: "Inicio", icon: Home, end: true },
   { to: "/app/chat", label: "Chat", icon: MessageCircle },
   { to: "/app/personas", label: "Personas", icon: Users },
+  { to: "/app/tareas", label: "Tareas", icon: KanbanSquare },
+  { to: "/app/calendario", label: "Calendario", icon: CalendarDays },
   { to: "/app/organigrama", label: "Organigrama", icon: Network },
 ];
 
-function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+function useUnreadChats() {
+  const { data: conversations } = useConversations();
+  return (conversations ?? []).reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
+}
+
+const countLabel = (n: number) => (n > 99 ? "99+" : String(n));
+
+/** Módulos y administración en lista: panel de Aplicaciones (escritorio) y menú completo (celular) */
+function AppsList({ onNavigate, filter = "" }: { onNavigate?: () => void; filter?: string }) {
   const { can } = useAuth();
   const { data: modules } = useMyModules();
-  const { data: conversations } = useConversations();
-  const unread = (conversations ?? []).reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
-  const admin = ADMIN_ITEMS.filter((i) => can(i.permission));
+  const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  const q = norm(filter.trim());
+  const visible = (modules ?? []).filter((m) => !q || norm(`${m.name} ${m.section}`).includes(q));
+  const admin = ADMIN_ITEMS.filter((i) => can(i.permission) && (!q || norm(i.label).includes(q)));
+  return (
+    <div className="space-y-5">
+      {groupBySection(visible).map(({ section, items }) => (
+        <div key={section}>
+          <SectionTitle>{section}</SectionTitle>
+          <ul className="grid gap-0.5">
+            {items.map((m) => (
+              <ModuleNavItem key={m.id} module={m} onNavigate={onNavigate} />
+            ))}
+          </ul>
+        </div>
+      ))}
+      {admin.length > 0 && (
+        <div>
+          <SectionTitle>Administración</SectionTitle>
+          <ul className="grid gap-0.5">
+            {admin.map((item) => (
+              <li key={item.to}>
+                <NavLink to={item.to} end={item.end} onClick={onNavigate} className={({ isActive }) => navClass(isActive)}>
+                  {({ isActive }) => (
+                    <>
+                      <item.icon className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground")} />
+                      <span className="flex-1">{item.label}</span>
+                      {isActive && <span className="size-1.5 rounded-full bg-brand" />}
+                    </>
+                  )}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {q && !visible.length && !admin.length && <p className="px-3 text-13 text-sidebar-muted">Nada coincide con “{filter}”.</p>}
+    </div>
+  );
+}
+
+/** Menú completo para celular */
+function MobileNav({ onNavigate }: { onNavigate: () => void }) {
+  const unread = useUnreadChats();
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-16 shrink-0 items-center border-b border-sidebar-border px-6">
+      <div className="flex h-14 shrink-0 items-center border-b border-sidebar-border px-5">
         <Link to="/app" onClick={onNavigate}>
           <BrandMark inverted />
         </Link>
       </div>
-      <nav className="scrollbar-none flex-1 space-y-6 overflow-y-auto px-3 py-6" aria-label="Navegación principal">
+      <nav className="scrollbar-none flex-1 space-y-5 overflow-y-auto px-3 py-5" aria-label="Navegación principal">
         <div>
           <SectionTitle>Mi empresa</SectionTitle>
           <ul className="grid gap-0.5">
@@ -187,12 +245,10 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 <NavLink to={item.to} end={item.end} onClick={onNavigate} className={({ isActive }) => navClass(isActive)}>
                   {({ isActive }) => (
                     <>
-                      <item.icon className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground")} />
+                      <item.icon className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted")} />
                       <span className="flex-1">{item.label}</span>
-                      {item.to === "/app/chat" && unread > 0 ? (
-                        <span className="min-w-5 rounded-full bg-brand px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular-nums">{unread > 99 ? "99+" : unread}</span>
-                      ) : (
-                        isActive && <span className="size-1.5 rounded-full bg-brand" />
+                      {item.to === "/app/chat" && unread > 0 && (
+                        <span className="min-w-5 rounded-full bg-brand px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular-nums">{countLabel(unread)}</span>
                       )}
                     </>
                   )}
@@ -201,41 +257,133 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             ))}
           </ul>
         </div>
-        {groupBySection(modules ?? []).map(({ section, items }) => (
-          <div key={section}>
-            <SectionTitle>{section}</SectionTitle>
-            <ul className="grid gap-0.5">
-              {items.map((m) => (
-                <ModuleNavItem key={m.id} module={m} onNavigate={onNavigate} />
-              ))}
-            </ul>
-          </div>
-        ))}
-        {admin.length > 0 && (
-          <div>
-            <SectionTitle>Administración</SectionTitle>
-            <ul className="grid gap-0.5">
-              {admin.map((item) => (
-                <li key={item.to}>
-                  <NavLink to={item.to} end={item.end} onClick={onNavigate} className={({ isActive }) => navClass(isActive)}>
-                    {({ isActive }) => (
-                      <>
-                        <item.icon className={cn("size-4", isActive ? "text-brand" : "text-sidebar-muted group-hover:text-sidebar-foreground")} />
-                        <span className="flex-1">{item.label}</span>
-                        {isActive && <span className="size-1.5 rounded-full bg-brand" />}
-                      </>
-                    )}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+        <AppsList onNavigate={onNavigate} />
       </nav>
-      <div className="border-t border-sidebar-border p-3">
-        <UserMenu variant="sidebar" />
+    </div>
+  );
+}
+
+/** Ícono de la barra con su nombre al pasar el mouse */
+function RailButton({
+  label,
+  active,
+  badge,
+  children,
+  ...props
+}: { label: string; active?: boolean; badge?: number } & React.ComponentProps<"button">) {
+  return (
+    <span className="group/rail relative flex">
+      <button
+        type="button"
+        aria-label={label}
+        className={cn(
+          "relative grid size-11 place-items-center rounded-xl transition-[background,color,box-shadow] [&_svg]:size-[19px]",
+          active ? "bg-brand text-white shadow-[0_6px_16px_-6px_color-mix(in_oklab,var(--brand)_70%,transparent)]" : "text-sidebar-muted hover:bg-sidebar-accent hover:text-white",
+        )}
+        {...props}
+      >
+        {children}
+        {!!badge && (
+          <span className="absolute -top-1 -right-1 min-w-[18px] rounded-full bg-brand px-1 text-center text-[10px] leading-[18px] font-semibold text-white tabular-nums ring-2 ring-sidebar">
+            {countLabel(badge)}
+          </span>
+        )}
+      </button>
+      <span className="pointer-events-none absolute top-1/2 left-full z-50 ml-3 -translate-y-1/2 translate-x-1 rounded-md bg-popover group-has-[[aria-expanded=true]]/rail:hidden px-2.5 py-1 text-xs font-medium whitespace-nowrap text-popover-foreground opacity-0 shadow-md ring-1 ring-border transition-[opacity,transform] group-hover/rail:translate-x-0 group-hover/rail:opacity-100">
+        {label}
+      </span>
+    </span>
+  );
+}
+
+/** Barra lateral de íconos: espacio de trabajo arriba, Aplicaciones (módulos y administración) en un panel aparte */
+function Rail({ appsOpen, onApps }: { appsOpen: boolean; onApps: () => void }) {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const unread = useUnreadChats();
+  const inApps = pathname.startsWith("/app/m/") || pathname.startsWith("/admin");
+  return (
+    <div className="flex h-full flex-col items-center border-r border-sidebar-border bg-sidebar py-3">
+      <Link to="/app" className="mb-4 grid size-11 place-items-center" aria-label="Inicio">
+        <Isotipo inverted className="size-8" />
+      </Link>
+      <nav className="flex flex-col items-center gap-1.5" aria-label="Espacio de trabajo">
+        {WORKSPACE_ITEMS.map((item) => {
+          const active = item.end ? pathname === item.to : pathname.startsWith(item.to);
+          return (
+            <RailButton
+              key={item.to}
+              label={item.label}
+              active={active && !appsOpen}
+              badge={item.to === "/app/chat" ? unread : undefined}
+              aria-current={active ? "page" : undefined}
+              onClick={() => navigate(item.to)}
+            >
+              <item.icon />
+            </RailButton>
+          );
+        })}
+        <span className="my-2 h-px w-7 bg-sidebar-border" />
+        <RailButton label="Aplicaciones" active={appsOpen || inApps} aria-expanded={appsOpen} onClick={onApps}>
+          <LayoutGrid />
+        </RailButton>
+      </nav>
+      <div className="mt-auto flex flex-col items-center gap-2">
+        <RailTheme />
+        <UserMenu variant="rail" />
       </div>
     </div>
+  );
+}
+
+function RailTheme() {
+  const { dark, toggle } = useTheme();
+  return (
+    <RailButton label={dark ? "Tema claro" : "Tema oscuro"} onClick={toggle}>
+      {dark ? <Sun /> : <Moon />}
+    </RailButton>
+  );
+}
+
+/** Panel de Aplicaciones: todos los módulos y la administración, con buscador */
+function AppsFlyout({ onClose }: { onClose: () => void }) {
+  const [filter, setFilter] = React.useState("");
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <>
+      <div className="fixed inset-0 left-[72px] z-40 bg-black/30" onClick={onClose} aria-hidden />
+      <div
+        role="dialog"
+        aria-label="Aplicaciones"
+        className="fixed inset-y-0 left-[72px] z-40 flex w-72 animate-[flyout_200ms_cubic-bezier(0.32,0.72,0,1)] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl"
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between px-5">
+          <p className="text-sm font-semibold text-white">Aplicaciones</p>
+          <button type="button" onClick={onClose} className="grid size-8 place-items-center rounded-lg text-sidebar-muted hover:bg-sidebar-accent hover:text-white" aria-label="Cerrar">
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="px-4 pb-3">
+          <label className="flex h-9 items-center gap-2 rounded-lg bg-sidebar-accent px-3 text-13 text-sidebar-muted focus-within:ring-1 focus-within:ring-white/20">
+            <Search className="size-4" />
+            <input
+              autoFocus
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder="Buscar aplicación…"
+              className="flex-1 bg-transparent text-sidebar-foreground outline-none placeholder:text-sidebar-muted"
+            />
+          </label>
+        </div>
+        <nav className="scrollbar-none flex-1 overflow-y-auto px-3 pt-2 pb-6">
+          <AppsList onNavigate={onClose} filter={filter} />
+        </nav>
+      </div>
+    </>
   );
 }
 
@@ -247,20 +395,18 @@ function Breadcrumbs() {
     .map((p, i) => ({ part: p, to: "/" + parts.slice(0, i + 1).join("/"), prev: parts[i - 1] }))
     .filter((c) => c.part !== "m")
     .map((c) => ({ to: c.to, label: c.prev === "m" ? (modules?.find((m) => m.key === c.part)?.name ?? "Módulo") : c.prev === "personas" ? "Perfil" : (CRUMBS[c.part] ?? c.part) }));
+  const current = crumbs[crumbs.length - 1];
   return (
-    <nav aria-label="Ruta" className="hidden min-w-0 items-center gap-1.5 text-13 text-muted-foreground sm:flex">
-      {crumbs.map((c, i) => (
+    <nav aria-label="Ruta" className="flex min-w-0 items-center gap-1.5 text-13">
+      {crumbs.slice(0, -1).map((c) => (
         <React.Fragment key={c.to}>
-          {i > 0 && <ChevronRight className="size-3.5 shrink-0" />}
-          {i === crumbs.length - 1 ? (
-            <span className="truncate font-medium text-foreground">{c.label}</span>
-          ) : (
-            <Link to={c.to} className="truncate hover:text-foreground">
-              {c.label}
-            </Link>
-          )}
+          <Link to={c.to} className="hidden truncate text-muted-foreground hover:text-foreground sm:inline">
+            {c.label}
+          </Link>
+          <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:inline" />
         </React.Fragment>
       ))}
+      {current && <span className="truncate text-sm font-semibold tracking-tight text-foreground">{current.label}</span>}
     </nav>
   );
 }
@@ -339,7 +485,7 @@ export function CommandSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="hidden h-9 w-64 items-center gap-2 rounded-md border bg-background px-3 text-13 text-muted-foreground shadow-xs transition-colors hover:bg-accent md:flex"
+        className="hidden h-9 w-72 items-center gap-2 rounded-full border bg-muted/50 px-3.5 text-13 text-muted-foreground transition-colors hover:bg-muted md:flex"
       >
         <Search className="size-4" />
         <span className="flex-1 truncate text-left">Buscar persona o módulo…</span>
@@ -410,30 +556,37 @@ export function CommandSearch() {
 
 export function AppLayout() {
   const { user } = useAuth();
+  useWorkspaceLive();
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const { pathname } = useLocation();
-  React.useEffect(() => setMobileOpen(false), [pathname]);
-  // Los módulos incrustados usan todo el alto disponible, sin el margen del contenido
-  const fullBleed = pathname.startsWith("/app/m/") || pathname.startsWith("/app/chat");
+  const [appsOpen, setAppsOpen] = React.useState(false);
+  const { pathname, search } = useLocation();
+  React.useEffect(() => {
+    setMobileOpen(false);
+    setAppsOpen(false);
+  }, [pathname, search]);
+  const closeApps = React.useCallback(() => setAppsOpen(false), []);
+  // Pantallas que usan todo el alto disponible, sin el margen del contenido
+  const fullBleed = pathname.startsWith("/app/m/") || pathname.startsWith("/app/chat") || pathname.startsWith("/app/tareas");
 
   if (!user) return <Navigate to="/login" replace state={{ from: pathname }} />;
 
   return (
     <div className="flex h-full">
-      <aside className="hidden w-64 shrink-0 lg:block">
-        <div className="fixed inset-y-0 w-64">
-          <Sidebar />
+      <aside className="hidden w-[72px] shrink-0 lg:block">
+        <div className="fixed inset-y-0 z-50 w-[72px]">
+          <Rail appsOpen={appsOpen} onApps={() => setAppsOpen((o) => !o)} />
         </div>
       </aside>
+      {appsOpen && <AppsFlyout onClose={closeApps} />}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 bg-black/50" onClick={() => setMobileOpen(false)} />
-          <div className="absolute inset-y-0 left-0 w-72 animate-in">
-            <Sidebar onNavigate={() => setMobileOpen(false)} />
+          <div className="absolute inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
+          <div className="absolute inset-y-0 left-0 w-72 animate-[flyout_200ms_cubic-bezier(0.32,0.72,0,1)]">
+            <MobileNav onNavigate={() => setMobileOpen(false)} />
             <Button
               variant="ghost"
               size="icon-sm"
-              className="absolute top-4 right-3 text-white hover:bg-white/10"
+              className="absolute top-3 right-3 text-white hover:bg-white/10"
               onClick={() => setMobileOpen(false)}
               aria-label="Cerrar menú"
             >
@@ -443,23 +596,27 @@ export function AppLayout() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-40 h-16 shrink-0 border-b bg-background/95 px-4 backdrop-blur sm:px-6 lg:px-8">
-          <div className={cn("mx-auto flex h-full items-center gap-3", !fullBleed && "max-w-7xl")}>
+        <header className="sticky top-0 z-30 h-14 shrink-0 border-b bg-background/85 px-4 backdrop-blur-md sm:px-6">
+          <div className="flex h-full items-center gap-3">
             <Button variant="ghost" size="icon" className="-ml-2 lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Abrir menú">
               <Menu />
             </Button>
+            <Link to="/app" className="lg:hidden" aria-label="Inicio">
+              <Isotipo className="size-7" />
+            </Link>
             <Breadcrumbs />
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-1.5">
               <CommandSearch />
               <Clocks />
               <NotificationBell />
-              <ThemeToggle />
-              <UserMenu />
+              <span className="lg:hidden">
+                <UserMenu />
+              </span>
             </div>
           </div>
         </header>
-        <main className={cn("flex flex-1 flex-col", fullBleed ? "bg-background" : "bg-surface/40 px-4 py-8 sm:px-6 lg:px-8")}>
-          <div className={cn(fullBleed ? "flex flex-1 flex-col" : "mx-auto w-full max-w-7xl")}>
+        <main className={cn("flex flex-1 flex-col", fullBleed ? "bg-background" : "px-4 py-6 sm:px-6 lg:px-8 lg:py-8")}>
+          <div className={cn(fullBleed ? "flex flex-1 flex-col" : "mx-auto w-full max-w-[1400px]")}>
             <PageSuspense>
               <Outlet />
             </PageSuspense>

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LayoutGrid, List, MapPin, Search, Users, X } from "lucide-react";
+import { Clock3, LayoutGrid, List, MapPin, MessageCircle, MoreHorizontal, Phone, Search, UserRound, Users, Video, X, Zap } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/overlay";
 import { useDocumentTitle } from "@/providers/branding";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { Input, NativeSelect } from "@/components/ui/form";
 import { Card, Skeleton } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { PresenceAvatar } from "@/components/chat/presence-avatar";
-import { PersonActions, RoleBadge, StatusLine, usePeople, usePersonActions, type Person } from "./shared";
+import { ProfileCover, RoleBadge, StatusLine, tenure, usePeople, usePersonActions, type Person } from "./shared";
 
 const norm = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 const VIEW_KEY = "portal-people-view";
@@ -22,7 +23,7 @@ export function PeoplePage() {
   const [role, setRole] = React.useState("");
   const [site, setSite] = React.useState("");
   const [onlineOnly, setOnlineOnly] = React.useState(false);
-  const [view, setView] = React.useState<"cards" | "table">(() => (localStorage.getItem(VIEW_KEY) === "table" ? "table" : "cards"));
+  const [view, setView] = React.useState<"cards" | "table">(() => (localStorage.getItem(VIEW_KEY) === "cards" ? "cards" : "table"));
   React.useEffect(() => localStorage.setItem(VIEW_KEY, view), [view]);
 
   const people = data ?? [];
@@ -70,17 +71,25 @@ export function PeoplePage() {
         }
       />
 
+      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por área">
+        {["", ...areas].map((a) => (
+          <button
+            key={a || "all"}
+            type="button"
+            onClick={() => setArea(a)}
+            aria-pressed={area === a}
+            className={cn("h-8 rounded-full border px-3.5 text-13 font-medium transition-colors", area === a ? "border-brand bg-brand text-white" : "bg-card text-muted-foreground hover:text-foreground")}
+          >
+            {a || "Todas"}
+            {a && <span className={cn("ml-1.5 tabular-nums", area === a ? "text-white/75" : "text-muted-foreground/70")}>{people.filter((p) => p.area === a).length}</span>}
+          </button>
+        ))}
+      </div>
       <div className="mb-5 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full sm:w-80">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, cargo, área o correo…" className="pl-9" aria-label="Buscar personas" />
         </div>
-        <NativeSelect value={area} onChange={(e) => setArea(e.target.value)} className="w-auto" aria-label="Área">
-          <option value="">Todas las áreas</option>
-          {areas.map((a) => (
-            <option key={a}>{a}</option>
-          ))}
-        </NativeSelect>
         <NativeSelect value={role} onChange={(e) => setRole(e.target.value)} className="w-auto" aria-label="Rol">
           <option value="">Todos los roles</option>
           {roles.map((r) => (
@@ -141,16 +150,15 @@ export function PeoplePage() {
 /** Tarjeta de perfil rápido: banda negra de marca, foto con estado, cargo y acciones */
 export function PersonCard({ p }: { p: Person }) {
   const navigate = useNavigate();
-  const { isMe } = usePersonActions();
+  const { isMe, message } = usePersonActions();
   return (
-    <Card className="group flex flex-col overflow-hidden transition-shadow hover:shadow-md">
+    <Card className="group flex flex-col overflow-hidden rounded-2xl transition-shadow hover:shadow-md">
       <button type="button" onClick={() => navigate(`/app/personas/${p.id}`)} className="text-left" aria-label={`Ver perfil de ${p.name}`}>
-        <div className="relative h-16 overflow-hidden bg-[#0A0A0A]">
-          <img src="/isotipo-dark.png" alt="" aria-hidden className="absolute -top-6 -right-6 size-28 opacity-[0.08]" />
+        <ProfileCover className="h-20">
           <span className="absolute top-2.5 right-3">
-            <RoleBadge role={p.role} className="border-white/15 bg-black/30 text-white/80" />
+            <RoleBadge role={p.role} className="border-white/25 bg-black/25 text-white" />
           </span>
-        </div>
+        </ProfileCover>
         <div className="-mt-9 px-4">
           <PresenceAvatar name={p.name} avatarUrl={p.presence.avatarUrl} status={p.presence.status} size="xl" className="[&>img]:ring-4 [&>img]:ring-card [&>span:first-child]:ring-4 [&>span:first-child]:ring-card" />
         </div>
@@ -170,11 +178,18 @@ export function PersonCard({ p }: { p: Person }) {
       <div className="mt-auto grid gap-3 px-4 pt-3 pb-4">
         <StatusLine presence={p.presence} />
         {isMe(p.id) ? (
-          <Button asChild size="sm" variant="outline" className="h-8 w-fit">
+          <Button asChild size="sm" variant="outline" className="h-8">
             <Link to={`/app/personas/${p.id}`}>Mi perfil</Link>
           </Button>
         ) : (
-          <PersonActions person={p} compact />
+          <div className="grid grid-cols-2 gap-2">
+            <Button size="sm" className="h-8" onClick={() => message(p.id)}>
+              <MessageCircle /> Mensaje
+            </Button>
+            <Button asChild size="sm" variant="outline" className="h-8">
+              <Link to={`/app/personas/${p.id}`}>Ver perfil</Link>
+            </Button>
+          </div>
         )}
       </div>
     </Card>
@@ -184,42 +199,55 @@ export function PersonCard({ p }: { p: Person }) {
 function PeopleTable({ people }: { people: Person[] }) {
   const navigate = useNavigate();
   return (
-    <Card className="overflow-hidden">
+    <Card className="overflow-hidden rounded-2xl">
       <div className="overflow-x-auto">
         <table className="w-full text-13">
           <thead className="border-b bg-surface/60 text-left text-xs text-muted-foreground">
             <tr>
-              <th className="px-4 py-2.5 font-medium">Persona</th>
-              <th className="px-4 py-2.5 font-medium">Cargo</th>
-              <th className="hidden px-4 py-2.5 font-medium md:table-cell">Área</th>
-              <th className="hidden px-4 py-2.5 font-medium lg:table-cell">Sede</th>
-              <th className="hidden px-4 py-2.5 font-medium xl:table-cell">Estado</th>
-              <th className="px-4 py-2.5 text-right font-medium">Acciones</th>
+              <th className="px-5 py-3 font-medium">Nombre</th>
+              <th className="px-4 py-3 font-medium">Cargo</th>
+              <th className="hidden px-4 py-3 font-medium md:table-cell">Área</th>
+              <th className="hidden px-4 py-3 font-medium lg:table-cell">Sede</th>
+              <th className="hidden px-4 py-3 font-medium xl:table-cell">En DreamTeam</th>
+              <th className="hidden px-4 py-3 font-medium 2xl:table-cell">Estado</th>
+              <th className="px-5 py-3 text-right font-medium">Acciones</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {people.map((p) => (
               <tr key={p.id} className="cursor-pointer transition-colors hover:bg-accent/60" onClick={() => navigate(`/app/personas/${p.id}`)}>
-                <td className="px-4 py-2.5">
+                <td className="px-5 py-3">
                   <div className="flex items-center gap-3">
                     <PresenceAvatar name={p.name} avatarUrl={p.presence.avatarUrl} status={p.presence.status} />
                     <div className="min-w-0">
                       <p className="truncate font-medium">{p.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">{p.email}</p>
+                      <p className="truncate text-xs text-muted-foreground">{p.position || p.role.name}</p>
                     </div>
                   </div>
                 </td>
-                <td className="px-4 py-2.5">
-                  <p className="truncate">{p.position || "—"}</p>
-                  <RoleBadge role={p.role} className="mt-1" />
+                <td className="px-4 py-3">
+                  <RoleBadge role={p.role} />
                 </td>
-                <td className="hidden px-4 py-2.5 md:table-cell">{p.area || "—"}</td>
-                <td className="hidden px-4 py-2.5 lg:table-cell">{p.site?.name || "—"}</td>
-                <td className="hidden max-w-56 px-4 py-2.5 xl:table-cell">
+                <td className="hidden px-4 py-3 md:table-cell">{p.area || "—"}</td>
+                <td className="hidden px-4 py-3 lg:table-cell">
+                  {p.site ? (
+                    <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                      <MapPin className="size-3.5" /> {p.site.name}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="hidden px-4 py-3 text-muted-foreground xl:table-cell">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock3 className="size-3.5" /> {tenure(p.hireDate) ?? "—"}
+                  </span>
+                </td>
+                <td className="hidden max-w-56 px-4 py-3 2xl:table-cell">
                   <StatusLine presence={p.presence} className="max-w-full" />
                 </td>
-                <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                  <PersonActions person={p} compact className="justify-end" />
+                <td className="px-5 py-3" onClick={(e) => e.stopPropagation()}>
+                  <RowActions p={p} />
                 </td>
               </tr>
             ))}
@@ -227,5 +255,49 @@ function PeopleTable({ people }: { people: Person[] }) {
         </table>
       </div>
     </Card>
+  );
+}
+
+/** Acciones de una fila: mensaje y llamada a la vista; videollamada, zumbido y perfil en el menú */
+function RowActions({ p }: { p: Person }) {
+  const navigate = useNavigate();
+  const a = usePersonActions();
+  if (a.isMe(p.id)) {
+    return (
+      <div className="flex justify-end">
+        <Button size="sm" variant="outline" className="h-7 rounded-full px-3 text-xs" onClick={() => navigate(`/app/personas/${p.id}`)}>
+          Mi perfil
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center justify-end gap-1.5">
+      <Button size="sm" className="h-7 rounded-full px-3 text-xs" onClick={() => a.message(p.id)}>
+        <MessageCircle /> Mensaje
+      </Button>
+      <Button size="sm" variant="outline" className="hidden h-7 rounded-full px-3 text-xs sm:inline-flex" disabled={a.inCall} onClick={() => void a.call(p, "audio")}>
+        <Phone /> Llamar
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon-sm" variant="ghost" className="size-7" aria-label={`Más acciones con ${p.name}`}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onSelect={() => navigate(`/app/personas/${p.id}`)}>
+            <UserRound /> Ver perfil
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={a.inCall} onSelect={() => void a.call(p, "video")}>
+            <Video /> Videollamada
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => void a.buzz(p.id)}>
+            <Zap className="text-brand" /> Enviar zumbido
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }

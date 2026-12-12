@@ -1,6 +1,8 @@
 import * as React from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { KeyRound, LayoutGrid, LogOut, Moon, Settings, ShieldCheck, Sun } from "lucide-react";
+import { KeyRound, LayoutGrid, LogOut, Moon, Settings, ShieldCheck, Sun, UserRound } from "lucide-react";
+import { useChatOptional } from "@/components/chat/chat-provider";
+import { PresenceAvatar } from "@/components/chat/presence-avatar";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth";
@@ -22,11 +24,14 @@ import {
 } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
 
-export function UserMenu({ variant = "topbar" }: { variant?: "topbar" | "sidebar" }) {
+export function UserMenu({ variant = "topbar" }: { variant?: "topbar" | "sidebar" | "rail" }) {
   const { user, logout, can, isStaff } = useAuth();
   const { dark, toggle } = useTheme();
   const navigate = useNavigate();
   const inAdmin = useLocation().pathname.startsWith("/admin");
+  const me = useChatOptional()?.me;
+  const avatarUrl = me?.profile.avatarUrl;
+  const status = me?.profile.status;
   const [pwdOpen, setPwdOpen] = React.useState(false);
   React.useEffect(() => {
     // Contraseña asignada por un administrador: se pide cambiarla una vez por sesión
@@ -49,18 +54,25 @@ export function UserMenu({ variant = "topbar" }: { variant?: "topbar" | "sidebar
                 <span className="truncate text-xs text-sidebar-muted">{user.role.name}</span>
               </span>
             </button>
+          ) : variant === "rail" ? (
+            <button className="rounded-full p-0.5 ring-sidebar-border transition-shadow hover:ring-2" aria-label="Menú de usuario">
+              <PresenceAvatar name={user.name} avatarUrl={avatarUrl} status={status} className="[&>span:first-child]:bg-zinc-700 [&>span:first-child]:text-white [&>span:last-child]:ring-sidebar" />
+            </button>
           ) : (
             <button className="rounded-full" aria-label="Menú de usuario">
-              <Avatar name={user.name} />
+              <PresenceAvatar name={user.name} avatarUrl={avatarUrl} status={status} size="sm" />
             </button>
           )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent align={variant === "sidebar" ? "start" : "end"} side={variant === "sidebar" ? "top" : "bottom"} className="w-60">
+        <DropdownMenuContent align={variant === "topbar" ? "end" : "start"} side={variant === "rail" ? "right" : variant === "sidebar" ? "top" : "bottom"} className="w-60">
           <DropdownMenuLabel className="grid gap-0.5">
             <span className="text-13 font-medium text-foreground">{user.name}</span>
             <span className="truncate font-normal">{user.email}</span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => navigate(`/app/personas/${user.id}`)}>
+            <UserRound /> Mi perfil
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setPwdOpen(true)}>
             <KeyRound /> Cambiar contraseña
           </DropdownMenuItem>

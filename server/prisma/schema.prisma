@@ -99,6 +99,14 @@ model User {
   chatReactions   ChatReaction[]
   chessAsWhite    ChessGame[]        @relation("ChessWhite")
   chessAsBlack    ChessGame[]        @relation("ChessBlack")
+  // Tareas y calendario
+  taskBoardsCreated TaskBoard[]        @relation("TaskBoardCreated")
+  taskBoards        TaskBoardMember[]
+  tasksCreated      Task[]             @relation("TaskCreated")
+  taskAssignments   TaskAssignee[]
+  taskComments      TaskComment[]
+  eventsCreated     CalendarEvent[]    @relation("EventCreated")
+  eventInvites      CalendarAttendee[]
 }
 
 /// Aviso de la campanita para una persona
@@ -977,6 +985,7 @@ model ChatConversation {
   members  ChatMember[]
   messages ChatMessage[]
   games    ChessGame[]
+  events   CalendarEvent[]
 
   @@index([lastMessageAt])
 }
@@ -1091,4 +1100,120 @@ model ChessGame {
   updatedAt      DateTime         @updatedAt
 
   @@index([conversationId])
+}
+
+// ─── Tareas (tablero Kanban) ──────────────────────────────────────────────────
+
+/// Tablero de tareas de un equipo, campaña o proyecto. Abierto: lo ve y edita todo el personal; cerrado: solo sus miembros
+model TaskBoard {
+  id          String   @id @default(cuid())
+  name        String
+  description String   @default("")
+  isPublic    Boolean  @default(true)
+  archived    Boolean  @default(false)
+  createdById String?
+  createdBy   User?    @relation("TaskBoardCreated", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members TaskBoardMember[]
+  tasks   Task[]
+}
+
+model TaskBoardMember {
+  boardId  String
+  board    TaskBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime  @default(now())
+
+  @@id([boardId, userId])
+  @@index([userId])
+}
+
+/// status: BACKLOG | TODO | IN_PROGRESS | REVIEW | DONE · priority: LOW | MEDIUM | HIGH | URGENT
+/// labels: JSON de textos · checklist: JSON [{ id, text, done }]
+model Task {
+  id          String    @id @default(cuid())
+  boardId     String
+  board       TaskBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  title       String
+  description String    @default("")
+  status      String    @default("TODO")
+  priority    String    @default("MEDIUM")
+  position    Float     @default(0)
+  dueDate     DateTime? @db.Date
+  labels      String    @default("[]")
+  checklist   String    @default("[]")
+  completedAt DateTime?
+  createdById String?
+  createdBy   User?     @relation("TaskCreated", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  assignees TaskAssignee[]
+  comments  TaskComment[]
+
+  @@index([boardId, status, position])
+  @@index([completedAt])
+}
+
+model TaskAssignee {
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+}
+
+model TaskComment {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime @default(now())
+
+  @@index([taskId, createdAt])
+}
+
+// ─── Calendario ───────────────────────────────────────────────────────────────
+
+/// kind: MEETING | TRAINING | EVENT | REMINDER. Abierto (isPublic): lo ve toda la empresa; si no, solo quien lo creó y sus invitados.
+/// conversationId: grupo o canal del chat donde se hace la llamada de la reunión
+model CalendarEvent {
+  id             String            @id @default(cuid())
+  title          String
+  description    String            @default("")
+  location       String            @default("")
+  kind           String            @default("MEETING")
+  startsAt       DateTime
+  endsAt         DateTime
+  allDay         Boolean           @default(false)
+  isPublic       Boolean           @default(false)
+  conversationId String?
+  conversation   ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  createdById    String?
+  createdBy      User?             @relation("EventCreated", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  attendees CalendarAttendee[]
+
+  @@index([startsAt])
+}
+
+/// response: PENDING | YES | NO | MAYBE
+model CalendarAttendee {
+  eventId  String
+  event    CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  response String        @default("PENDING")
+
+  @@id([eventId, userId])
+  @@index([userId])
 }

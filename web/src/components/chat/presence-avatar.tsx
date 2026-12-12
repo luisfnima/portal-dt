@@ -24,7 +24,7 @@ export function PresenceAvatar({
       {avatarUrl ? (
         <img src={avatarUrl} alt="" className={cn(box, "rounded-full object-cover")} />
       ) : (
-        <span className={cn(box, "grid place-items-center rounded-full font-semibold", group ? "bg-brand/12 text-brand" : "bg-foreground text-background")}>
+        <span className={cn(box, "grid place-items-center rounded-full font-semibold", group ? "bg-brand/12 text-brand" : "bg-foreground text-background dark:bg-zinc-700 dark:text-zinc-100")}>
           {group ? "#" : initials(name)}
         </span>
       )}

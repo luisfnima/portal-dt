@@ -10,6 +10,7 @@ import { ChatWindow } from "@/components/chat/chat-window";
 import { ContactList, ConversationList } from "@/components/chat/chat-widget";
 import { NewGroupDialog, GroupSettingsDialog } from "@/components/chat/dialogs";
 import { ChannelList } from "@/components/chat/channels";
+import { useGroupCall } from "@/components/chat/group-call";
 import { PresenceAvatar } from "@/components/chat/presence-avatar";
 import { formatBytes } from "@/components/chat/presence-avatar";
 import type { ChatContact, ChatMessage, MessagePage } from "@/components/chat/types";
@@ -37,11 +38,15 @@ export function ChatPage() {
     return () => setPageConversation(null);
   }, [selected, setPageConversation]);
 
+  const { current: groupCall, setDock } = useGroupCall();
+  const inCallHere = !!selected && groupCall?.conversationId === selected;
+  const wide = useMediaQuery("(min-width: 1024px)");
+
   const select = (id: string | null) => setParams(id ? { c: id } : {}, { replace: false });
   const unreadChats = (conversations ?? []).filter((c) => c.unread > 0).length;
 
   return (
-    <div className="flex h-[calc(100dvh-4rem)] min-h-0 bg-background">
+    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 bg-background">
       {/* Lista */}
       <aside className={cn("flex w-full shrink-0 flex-col border-r md:w-80 xl:w-[340px]", selected && "max-md:hidden")}>
         <div className="flex items-center gap-2 px-4 pt-4 pb-2">
@@ -150,8 +155,14 @@ export function ChatPage() {
         )}
       </section>
 
-      {/* Ficha */}
-      {selected && showInfo && <InfoPanel id={selected} />}
+      {/* Llamada grupal en curso de esta conversación (panel lateral) o ficha */}
+      {selected && inCallHere && wide ? (
+        <aside className="w-[340px] shrink-0 border-l bg-neutral-950">
+          <div ref={setDock} data-conversation={selected} className="h-full" />
+        </aside>
+      ) : (
+        selected && showInfo && <InfoPanel id={selected} />
+      )}
 
       <NewGroupDialog open={newGroup} onOpenChange={setNewGroup} />
     </div>
@@ -339,4 +350,15 @@ function SharedFile({ m }: { m: ChatMessage }) {
       </button>
     </li>
   );
+}
+
+function useMediaQuery(query: string) {
+  const [match, setMatch] = React.useState(() => window.matchMedia(query).matches);
+  React.useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return match;
 }

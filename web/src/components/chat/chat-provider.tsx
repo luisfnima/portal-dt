@@ -56,6 +56,9 @@ type ChatContextValue = {
 
 const ChatContext = React.createContext<ChatContextValue | null>(null);
 
+/** Igual que useChat, pero sin fallar fuera del chat (pantallas sin sesión) */
+export const useChatOptional = () => React.useContext(ChatContext);
+
 export function useChat() {
   const ctx = React.useContext(ChatContext);
   if (!ctx) throw new Error("useChat fuera de ChatProvider");

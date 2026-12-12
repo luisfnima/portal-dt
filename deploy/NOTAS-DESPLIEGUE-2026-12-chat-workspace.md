@@ -1,4 +1,4 @@
-# Despliegue · rama `feature/chat-portal` (diciembre 2026)
+# Despliegue · rama `cambios-jair-sabado` (diciembre 2026)
 
 Chat interno y espacio de trabajo tipo Workplace. Se despliega con el `update.sh` de siempre, más **un cambio manual en Nginx**.
 
@@ -17,6 +17,19 @@ Chat interno y espacio de trabajo tipo Workplace. Se despliega con el `update.sh
 | **Barra lateral para todos los roles**, con la sección Mi empresa arriba | Menú lateral |
 | Usuarios: campos **Fecha de ingreso** y **Cumpleaños** | Administración → Usuarios |
 
+### Rediseño tipo Workplace (11/12/2026)
+
+| Cambio | Dónde se ve |
+|---|---|
+| **Nueva estructura**: barra lateral de íconos (Inicio, Chat, Personas, Tareas, Calendario, Organigrama) y panel **Aplicaciones** con todos los módulos y la administración. **Modo oscuro por defecto** (el claro sigue en el botón sol/luna) | Todo el portal |
+| **Inicio tipo dashboard**: cifras del día (conectados, mis tareas, mensajes sin leer, agenda de hoy), actividad de la semana, acciones rápidas, próximas reuniones, mis tareas, novedades, celebraciones y equipo | Inicio |
+| **Tareas**: tableros Kanban por campaña o área (abiertos o privados), columnas Pendientes → Completadas, arrastrar y soltar, prioridad, fecha límite, responsables, etiquetas, lista de pasos y comentarios; avisos en la campanita y cambios en tiempo real | Tareas |
+| **Calendario**: reuniones, capacitaciones, eventos y recordatorios con invitados, confirmación de asistencia y enlace a la sala de llamada de un grupo o canal | Calendario |
+| **Personas** en tabla de directorio (filtros por área, Mensaje y Llamar en cada fila) y **perfil con portada roja** | Personas |
+| **Llamada grupal**: compartir pantalla, se resalta a quien habla y, dentro del Chat, la llamada se muestra en el panel derecho | Chat |
+
+Base de datos: **7 tablas nuevas** (`TaskBoard`, `TaskBoardMember`, `Task`, `TaskAssignee`, `TaskComment`, `CalendarEvent`, `CalendarAttendee`). `update.sh` las crea solo; desde pgAdmin, `deploy/cambios.sql` ya las incluye. No toca datos existentes ni Nginx.
+
 ### Actualización del 11/12/2026
 
 | Cambio | Dónde se ve |
@@ -34,7 +47,7 @@ bash /var/www/portal/deploy/update.sh
 
 ## Base de datos
 
-`update.sh` lo aplica solo (`prisma db push`): **9 tablas nuevas** (`ChatProfile`, `ChatConversation`, `ChatMember`, `ChatMessage`, `ChatPoll`, `ChatPollOption`, `ChatPollVote`, `ChessGame`, `ChatReaction`) y **4 columnas nuevas vacías** en `User` (`hireDate`, `birthDate`, `bio`, `skills`). No borra ni modifica datos existentes.
+`update.sh` lo aplica solo (`prisma db push`): **16 tablas nuevas** (las 7 de Tareas y Calendario, más `ChatProfile`, `ChatConversation`, `ChatMember`, `ChatMessage`, `ChatPoll`, `ChatPollOption`, `ChatPollVote`, `ChessGame`, `ChatReaction`) y **4 columnas nuevas vacías** en `User` (`hireDate`, `birthDate`, `bio`, `skills`). No borra ni modifica datos existentes.
 
 Alternativa desde pgAdmin: `deploy/cambios.sql` (se puede ejecutar más de una vez y va en una transacción).
 
@@ -48,7 +61,7 @@ Alternativa desde pgAdmin: `deploy/cambios.sql` (se puede ejecutar más de una v
 
 ```bash
 bash /var/www/portal/deploy/backup.sh
-cd /var/www/portal && git fetch && git checkout feature/chat-portal && git pull
+cd /var/www/portal && git fetch && git checkout cambios-jair-sabado && git pull
 bash /var/www/portal/deploy/update.sh
 ```
 

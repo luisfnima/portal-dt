@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import multer from "multer";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { z } from "zod";
@@ -92,9 +92,20 @@ onRoomEvent(async (e) => {
 
 const STATUSES = ["AVAILABLE", "BUSY", "AWAY", "INVISIBLE"] as const;
 
-const iceServers = () => {
+/**
+ * STUN siempre; TURN si está configurado. Con CHAT_TURN_SECRET las credenciales son temporales y propias de cada persona
+ * (esquema "use-auth-secret" de coturn: usuario = caducidad:persona, clave = HMAC-SHA1 en base64), así no sirven si se filtran.
+ */
+const iceServers = (userId: string) => {
   const servers: { urls: string | string[]; username?: string; credential?: string }[] = [{ urls: env.chat.stunUrls }];
-  if (env.chat.turnUrl) servers.push({ urls: env.chat.turnUrl, username: env.chat.turnUsername, credential: env.chat.turnCredential });
+  const { turnUrls, turnSecret, turnTtlHours, turnUsername, turnCredential } = env.chat;
+  if (!turnUrls.length) return servers;
+  if (turnSecret) {
+    const username = `${Math.floor(Date.now() / 1000) + turnTtlHours * 3600}:${userId}`;
+    servers.push({ urls: turnUrls, username, credential: createHmac("sha1", turnSecret).update(username).digest("base64") });
+  } else if (turnUsername && turnCredential) {
+    servers.push({ urls: turnUrls, username: turnUsername, credential: turnCredential });
+  }
   return servers;
 };
 
@@ -103,7 +114,7 @@ chatRouter.get("/me", async (req, res) => {
   const profile = await prisma.chatProfile.upsert({ where: { userId: user.id }, update: {}, create: { userId: user.id } });
   res.json({
     profile: { status: profile.status, mood: profile.mood, nowPlaying: profile.nowPlaying, avatarUrl: profile.avatarUrl, sounds: profile.sounds },
-    iceServers: iceServers(),
+    iceServers: iceServers(user.id),
     maxFileMb: MAX_FILE_MB,
   });
 });

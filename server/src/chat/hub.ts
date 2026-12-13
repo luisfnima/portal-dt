@@ -242,6 +242,23 @@ function relayRoomSignal(ws: Client, msg: Event) {
   if (target) send(target, { type: "room.signal", conversationId: room.conversationId, from: ws.userId, data: msg.data });
 }
 
+// ─── Diagnóstico de conexión ─────────────────────────────────────────────────
+// Cada navegador avisa cómo quedó conectado (directo o por TURN) o si falló. Se escribe en el log del servicio
+// (journalctl -u portal-api | grep rtc-stats) para saber si hace falta TURN y cuánto se usa.
+
+const RTC_STATES = new Set(["connected", "failed"]);
+const RTC_PATHS = new Set(["host", "srflx", "prflx", "relay", "unknown"]);
+const short = (v: unknown, max = 40) => (typeof v === "string" ? v.replace(/[^\w.:\-/ ]/g, "").slice(0, max) : "");
+
+function logRtcStats(ws: Client, msg: Event) {
+  const state = short(msg.state, 12);
+  if (!RTC_STATES.has(state)) return;
+  const path = RTC_PATHS.has(short(msg.path, 10)) ? short(msg.path, 10) : "unknown";
+  const scope = msg.scope === "room" ? "room" : "call";
+  const protocol = short(msg.protocol, 8);
+  console.log(`[rtc-stats] ${new Date().toISOString()} user=${ws.userId} scope=${scope} media=${msg.media === "video" ? "video" : "audio"} state=${state} path=${path}${protocol ? ` proto=${protocol}` : ""}${msg.hadTurn ? " turn=configured" : " turn=none"}`);
+}
+
 // ─── Escribiendo… ─────────────────────────────────────────────────────────────
 
 async function relayTyping(ws: Client, conversationId: string) {
@@ -316,6 +333,7 @@ export function attachChatHub(server: Server) {
           else if (msg.type === "room.join" && typeof msg.conversationId === "string") await joinRoom(ws, msg.conversationId, msg.media === "video" ? "video" : "audio");
           else if (msg.type === "room.leave" && typeof msg.conversationId === "string") leaveRoom(ws, msg.conversationId);
           else if (msg.type === "room.signal") relayRoomSignal(ws, msg);
+          else if (msg.type === "rtc.stats") logRtcStats(ws, msg);
         };
         run().catch((err) => console.error("Chat: error al procesar un evento", err));
       });

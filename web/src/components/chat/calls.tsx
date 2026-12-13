@@ -27,6 +27,35 @@ export const mediaError = (err: unknown) => {
   return "No se pudo acceder al micrófono o la cámara";
 };
 
+export const hasTurn = (servers?: RTCIceServer[]) => !!servers?.some((s) => [s.urls].flat().some((u) => /^turns?:/i.test(u)));
+
+/** Avisa al servidor cómo quedó la conexión (directa o por TURN) para saber si hace falta TURN y cuánto se usa */
+export async function reportRtc(
+  pc: RTCPeerConnection,
+  send: (e: Record<string, unknown>) => void,
+  info: { scope: "call" | "room"; media: "audio" | "video"; state: "connected" | "failed"; hadTurn: boolean },
+) {
+  let path = "unknown";
+  let protocol = "";
+  try {
+    if (info.state === "connected") {
+      const stats = await pc.getStats();
+      const byId = new Map<string, Record<string, unknown>>();
+      stats.forEach((s) => byId.set(s.id, s));
+      const transport = [...byId.values()].find((s) => s.type === "transport" && s.selectedCandidatePairId);
+      const pair = (transport && byId.get(transport.selectedCandidatePairId as string)) ?? [...byId.values()].find((s) => s.type === "candidate-pair" && s.state === "succeeded" && s.nominated);
+      const local = pair && byId.get(pair.localCandidateId as string);
+      if (local) {
+        path = String(local.candidateType ?? "unknown");
+        protocol = String(local.protocol ?? "");
+      }
+    }
+  } catch {
+    /* el diagnóstico nunca debe afectar la llamada */
+  }
+  send({ type: "rtc.stats", ...info, path, protocol });
+}
+
 export function CallProvider({ children }: { children: React.ReactNode }) {
   const { send, subscribe, me, userId, contactsById } = useChat();
   const [call, setCall] = React.useState<CallState | null>(null);
@@ -76,8 +105,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     // Cada pista (audio, luego video) llega por separado: se crea un stream nuevo para que la pantalla se actualice
     pc.ontrack = (e) => setRemoteStream((prev) => new MediaStream([...(prev?.getTracks() ?? []).filter((t) => t.id !== e.track.id), e.track]));
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "connected") setCall((c) => (c ? { ...c, phase: "active", startedAt: c.startedAt ?? Date.now() } : c));
+      const hadTurn = hasTurn(me?.iceServers);
+      const media = callRef.current?.media ?? "audio";
+      if (pc.connectionState === "connected") {
+        setCall((c) => (c ? { ...c, phase: "active", startedAt: c.startedAt ?? Date.now() } : c));
+        reportRtc(pc, send, { scope: "call", media, state: "connected", hadTurn });
+      }
       if (pc.connectionState === "failed") {
+        reportRtc(pc, send, { scope: "call", media, state: "failed", hadTurn });
         toast.error("No se pudo conectar la llamada (la red no lo permite)");
         send({ type: "call.hangup", callId });
         cleanup();

@@ -42,7 +42,13 @@ export const env = {
   /** Chat: servidores STUN/TURN para las llamadas. Sin TURN, las llamadas fuera de la misma red pueden no conectar */
   chat: {
     stunUrls: (opt("CHAT_STUN_URLS") ?? "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302").split(",").map((s) => s.trim()).filter(Boolean),
-    turnUrl: opt("CHAT_TURN_URL"),
+    /** Una o varias URLs separadas por comas (UDP, TCP y turns:). Acepta también la variable anterior CHAT_TURN_URL */
+    turnUrls: (opt("CHAT_TURN_URLS") ?? opt("CHAT_TURN_URL") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    /** Secreto compartido con coturn (static-auth-secret): genera credenciales temporales por usuario */
+    turnSecret: opt("CHAT_TURN_SECRET"),
+    /** Duración de las credenciales temporales, en horas */
+    turnTtlHours: Number(opt("CHAT_TURN_TTL_HOURS") ?? 24) || 24,
+    /** Alternativa sin secreto: usuario y clave fijos (menos seguro) */
     turnUsername: opt("CHAT_TURN_USERNAME"),
     turnCredential: opt("CHAT_TURN_CREDENTIAL"),
   },

@@ -101,7 +101,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const qc = useQueryClient();
   const userId = user!.id;
 
-  const { data: me } = useQuery({ queryKey: CHAT_KEYS.me, queryFn: () => api.get<ChatMe>("/chat/me"), staleTime: Infinity });
+  const { data: me } = useQuery({ queryKey: CHAT_KEYS.me, queryFn: () => api.get<ChatMe>("/chat/me"), staleTime: Infinity, refetchInterval: 6 * 3600_000 }); // renueva las credenciales temporales del TURN
   const { data: contacts } = useQuery({ queryKey: CHAT_KEYS.contacts, queryFn: () => api.get<ChatContact[]>("/chat/contacts"), staleTime: 5 * 60_000 });
   const contactsById = React.useMemo(() => new Map((contacts ?? []).map((c) => [c.id, c])), [contacts]);
 

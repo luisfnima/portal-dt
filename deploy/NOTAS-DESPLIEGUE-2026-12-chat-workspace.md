@@ -116,13 +116,51 @@ nginx -t && systemctl reload nginx
 
 ## Llamadas desde fuera de la oficina (opcional)
 
-Dentro de la misma red, las llamadas funcionan tal cual. Desde casa o datos móviles muchas no conectan sin un servidor TURN (por ejemplo `coturn` en el mismo VPS, puerto 3478). Cuando exista, agregar a `server/.env` y reiniciar con `systemctl restart portal-api`:
+Dentro de la misma red, las llamadas funcionan tal cual. Desde casa o datos móviles muchas no conectan sin un servidor TURN (por ejemplo `coturn` en el mismo VPS). El portal genera credenciales temporales por persona a partir de un secreto compartido con coturn.
+
+1. Instalar y configurar coturn (`apt install coturn`, y en `/etc/default/coturn` poner `TURNSERVER_ENABLED=1`). En `/etc/turnserver.conf`:
 
 ```
-CHAT_TURN_URL="turn:portal.dreamteam.com.pe:3478"
-CHAT_TURN_USERNAME="…"
-CHAT_TURN_CREDENTIAL="…"
+listening-port=3478
+realm=portal.dreamteam.com.pe
+use-auth-secret
+static-auth-secret=<SECRETO_LARGO_ALEATORIO>   # openssl rand -hex 32
+fingerprint
+no-multicast-peers
+no-cli
+# Evita que el relay llegue a la red interna del servidor
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+min-port=49160
+max-port=49200
+external-ip=<IP_PUBLICA_DEL_VPS>
+# Opcional, para turns: (TLS). Si nginx ya usa el 443, usar otro puerto (5349) o un subdominio con IP propia.
+# tls-listening-port=5349
+# cert=/etc/letsencrypt/live/…/fullchain.pem
+# pkey=/etc/letsencrypt/live/…/privkey.pem
 ```
+
+2. Abrir en el firewall: `3478` UDP y TCP, `49160-49200` UDP (y `5349` TCP si usas TLS).
+3. Agregar a `server/.env` y reiniciar con `systemctl restart portal-api`:
+
+```
+CHAT_TURN_URLS="turn:portal.dreamteam.com.pe:3478,turn:portal.dreamteam.com.pe:3478?transport=tcp"
+CHAT_TURN_SECRET="<el mismo SECRETO_LARGO_ALEATORIO>"
+```
+
+   (`CHAT_TURN_USERNAME` y `CHAT_TURN_CREDENTIAL` siguen funcionando como alternativa de usuario fijo, pero no se recomiendan.)
+
+### Cómo saber si hace falta TURN y cuánto se usa
+
+Cada navegador reporta al servidor cómo quedó conectado. Se ve en el log:
+
+```
+journalctl -u portal-api | grep rtc-stats
+```
+
+Cada línea trae `state=connected|failed` y `path=host|srflx|relay`: `host` y `srflx` son conexiones directas; `relay` es por TURN; `failed` es una llamada que no logró conectar. Si hay muchos `failed` y `turn=none`, falta TURN. Si ya hay TURN, los `relay` indican cuánto ancho de banda del VPS se consume.
 
 La llamada grupal es de hasta 6 personas: cada navegador envía su video a cada participante, así que con 6 personas en video pide buena conexión.
 

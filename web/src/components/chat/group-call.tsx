@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth";
 import { cn } from "@/lib/utils";
 import { conversationName, useChat, useConversations } from "./chat-provider";
-import { MediaView, RemoteAudio, Timer, mediaError, useCalls } from "./calls";
+import { MediaView, RemoteAudio, Timer, hasTurn, mediaError, reportRtc, useCalls } from "./calls";
 import { PresenceAvatar } from "./presence-avatar";
 import { startRinging } from "./sounds";
 import type { ChatEvent, RoomInfo } from "./types";
@@ -100,8 +100,12 @@ export function GroupCallProvider({ children }: { children: React.ReactNode }) {
     pc.onconnectionstatechange = () => {
       const p = peersRef.current[peerId];
       if (!p) return;
+      const before = p.state;
       p.state = pc.connectionState;
       commit();
+      if ((pc.connectionState === "connected" || pc.connectionState === "failed") && before !== pc.connectionState) {
+        reportRtc(pc, send, { scope: "room", media: currentRef.current?.media ?? "audio", state: pc.connectionState, hadTurn: hasTurn(me?.iceServers) });
+      }
     };
     commit();
     return peer;
